@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, CreditCard, Download, Landmark, Lock, RefreshCw, ShieldCheck, Truck } from 'lucide-react';
 import type {
@@ -12,6 +12,7 @@ import type {
 } from '@ferqora/sdk';
 import { ISO3166_COUNTRIES, isValidIso3166CountryCode, lookupCountry } from '@ferqora/sdk';
 import { useCart } from '../features/cart/CartContext';
+import { useCustomerAuth } from '../features/customer/CustomerAuthContext';
 import { useStorefront } from '../features/theme/ThemeContext';
 import { useI18n } from '../features/i18n/I18nContext';
 import { useFx } from '../features/fx/FxContext';
@@ -43,6 +44,7 @@ const DEFAULT_ADDRESS: Address = {
 export default function CheckoutPage(): React.JSX.Element {
   const navigate = useNavigate();
   const { client, config, theme } = useStorefront();
+  const { customer, addresses: savedAddresses } = useCustomerAuth();
   const { locale, storeTimezone, customerTimezone, t } = useI18n();
   const {
     baseCurrency,
@@ -50,6 +52,16 @@ export default function CheckoutPage(): React.JSX.Element {
     displayConversionEnabled,
     formatIndicativeEstimate,
   } = useFx();
+  const baseLang = (locale.split('-')[0] ?? 'en').toLowerCase();
+  const sortedCountries = useMemo(() => {
+    return [...ISO3166_COUNTRIES]
+      .map((c) => {
+        const displayName = c.localized_names?.[baseLang] || c.official_name_en;
+        return { alpha2: c.alpha2, displayName };
+      })
+      .sort((a, b) => a.displayName.localeCompare(b.displayName, locale));
+  }, [baseLang, locale]);
+
   const {
     cart,
     cartToken,
@@ -143,6 +155,52 @@ export default function CheckoutPage(): React.JSX.Element {
 
   // Stable idempotency key per (checkoutId + quoteFingerprint + provider) prevents duplicate orders on double-submit
   const idemRef = useRef<{ signature: string; key: string } | null>(null);
+
+  // Auto-detect default country from store currency / SEA bootstrap (keeps US default for USD stores)
+  const countryInitializedRef = useRef(false);
+  useEffect(() => {
+    if (countryInitializedRef.current) return;
+    const currencyToCountry: Readonly<Record<string, string>> = {
+      VND: 'VN',
+      THB: 'TH',
+      SGD: 'SG',
+      MYR: 'MY',
+      IDR: 'ID',
+      PHP: 'PH',
+    };
+    const inferred = currencyToCountry[baseCurrency.toUpperCase()];
+    if (inferred) {
+      countryInitializedRef.current = true;
+      setAddress((prev) => (prev.country_code === 'US' ? { ...prev, country_code: inferred } : prev));
+    }
+  }, [baseCurrency]);
+
+  // Auto-fill logged-in customer email and default saved shipping address
+  const customerAutofilledRef = useRef(false);
+  useEffect(() => {
+    if (customerAutofilledRef.current || !customer) return;
+    customerAutofilledRef.current = true;
+    setEmail((prev) => prev || customer.email);
+    const defaultAddr = savedAddresses.find((a) => a.is_default_shipping) ?? savedAddresses[0];
+    if (defaultAddr) {
+      setAddress((prev) =>
+        prev.line1
+          ? prev
+          : {
+              ...prev,
+              recipient_name: defaultAddr.recipient_name,
+              company: defaultAddr.company ?? '',
+              line1: defaultAddr.line1,
+              line2: defaultAddr.line2 ?? '',
+              city: defaultAddr.city,
+              region_code: defaultAddr.region_code ?? '',
+              postal_code: defaultAddr.postal_code ?? '',
+              country_code: defaultAddr.country_code,
+              phone: defaultAddr.phone ?? '',
+            }
+      );
+    }
+  }, [customer, savedAddresses]);
 
   useEffect(() => {
     let active = true;
@@ -285,7 +343,7 @@ export default function CheckoutPage(): React.JSX.Element {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cart, cartToken, cleanAddress, client, email, requiresShipping, selectedMethodId]
+    [cart, cartToken, cleanAddress, cleanBillingAddress, client, email, requiresShipping, selectedMethodId]
   );
 
   // If cart version changes (e.g. coupon applied/removed) while a quote exists, re-quote automatically
@@ -457,6 +515,40 @@ export default function CheckoutPage(): React.JSX.Element {
                 />
               </div>
 
+              {requiresShipping && savedAddresses.length > 0 ? (
+                <div className="sf-field">
+                  <label htmlFor="chk-saved-address">Saved addresses</label>
+                  <select
+                    id="chk-saved-address"
+                    className="sf-select"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const picked = savedAddresses.find((a) => a.id === e.target.value);
+                      if (!picked) return;
+                      setAddress({
+                        recipient_name: picked.recipient_name,
+                        company: picked.company ?? '',
+                        line1: picked.line1,
+                        line2: picked.line2 ?? '',
+                        city: picked.city,
+                        region_code: picked.region_code ?? '',
+                        postal_code: picked.postal_code ?? '',
+                        country_code: picked.country_code,
+                        phone: picked.phone ?? '',
+                      });
+                    }}
+                  >
+                    <option value="">Choose a saved address...</option>
+                    {savedAddresses.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.label ? `[${a.label}] ` : ''}
+                        {a.recipient_name}, {a.line1}, {a.city} ({a.country_code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+
               {requiresShipping ? (
                 <>
                   <div className="sf-field">
@@ -585,16 +677,12 @@ export default function CheckoutPage(): React.JSX.Element {
                       />
                     </div>
                     <div className="sf-field">
-                      <label htmlFor="chk-country">Country / Territory (ISO-2) *</label>
-                      <input
+                      <label htmlFor="chk-country">Country / Territory *</label>
+                      <select
                         id="chk-country"
                         name="country_code"
-                        type="text"
-                        list="iso3166-1-countries"
                         required
-                        maxLength={2}
-                        className="sf-input"
-                        placeholder="US"
+                        className="sf-select"
                         value={address.country_code}
                         onChange={(e) => {
                           // Changing destination country invalidates existing quote and NEVER alters transaction currency
@@ -608,14 +696,13 @@ export default function CheckoutPage(): React.JSX.Element {
                           setShippingQuotes(null);
                         }}
                         autoComplete="country"
-                      />
-                      <datalist id="iso3166-1-countries">
-                        {ISO3166_COUNTRIES.map((c) => (
+                      >
+                        {sortedCountries.map((c) => (
                           <option key={c.alpha2} value={c.alpha2}>
-                            {c.official_name_en} ({c.alpha2})
+                            {c.displayName} ({c.alpha2})
                           </option>
                         ))}
-                      </datalist>
+                      </select>
                     </div>
                   </div>
 
@@ -644,14 +731,20 @@ export default function CheckoutPage(): React.JSX.Element {
                           value={billingAddress.recipient_name}
                           onChange={(e) => setBillingAddress({ ...billingAddress, recipient_name: e.target.value })}
                         />
-                        <input
+                        <select
                           id="chk-bill-country"
-                          className="sf-input"
-                          maxLength={2}
-                          placeholder="Billing Country ISO-2 *"
+                          aria-label="Billing country or territory"
+                          className="sf-select"
                           value={billingAddress.country_code}
                           onChange={(e) => setBillingAddress({ ...billingAddress, country_code: e.target.value.toUpperCase() })}
-                        />
+                          autoComplete="billing country"
+                        >
+                          {sortedCountries.map((c) => (
+                            <option key={c.alpha2} value={c.alpha2}>
+                              {c.displayName} ({c.alpha2})
+                            </option>
+                          ))}
+                        </select>
                       </div>
                       <div className="sf-form-grid sf-form-grid-2">
                         <input
@@ -756,7 +849,7 @@ export default function CheckoutPage(): React.JSX.Element {
                         <strong className="sf-tabular" style={{ fontSize: 14 }}>
                           {opt.free_threshold_applied || opt.effective_amount.amount_minor === 0
                             ? 'Free'
-                            : formatMoney(opt.effective_amount, config.defaultLocale)}
+                            : formatMoney(opt.effective_amount, locale)}
                         </strong>
                       </label>
                     );
@@ -832,7 +925,7 @@ export default function CheckoutPage(): React.JSX.Element {
                 <span>
                   Quote fingerprint <code className="sf-mono">{quote.quote_fingerprint.slice(0, 14)}…</code> locks
                   your authoritative server total of{' '}
-                  <strong className="sf-tabular">{formatMoney(quote.grand_total, config.defaultLocale)}</strong>.
+                  <strong className="sf-tabular">{formatMoney(quote.grand_total, locale)}</strong>.
                 </span>
               </div>
 
@@ -840,7 +933,7 @@ export default function CheckoutPage(): React.JSX.Element {
                 <StripePaymentForm
                   publishableKey={pendingStripeSession.publishableKey}
                   clientSecret={pendingStripeSession.clientSecret}
-                  amountLabel={formatMoney(pendingStripeSession.quote.grand_total, config.defaultLocale)}
+                  amountLabel={formatMoney(pendingStripeSession.quote.grand_total, locale)}
                   returnUrl={
                     typeof window !== 'undefined'
                       ? `${window.location.origin}/order-confirmation`
@@ -882,7 +975,7 @@ export default function CheckoutPage(): React.JSX.Element {
                   <Lock size={15} aria-hidden="true" />
                   {confirming
                     ? 'Confirming order...'
-                    : `Place Order · ${formatMoney(quote.grand_total, config.defaultLocale)}`}
+                    : `Place Order · ${formatMoney(quote.grand_total, locale)}`}
                 </button>
               )}
             </section>

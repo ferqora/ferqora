@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Search, X } from 'lucide-react';
 import type { Product, StorefrontProductSort } from '@ferqora/sdk';
 import { useStorefront } from '../features/theme/ThemeContext';
+import { useI18n } from '../features/i18n/I18nContext';
 import { ProductCard } from '../components/ProductCard';
 import { EmptyState, ErrorState, ProductGridSkeleton } from '../components/States';
 import { formatStorefrontError } from '../lib/sdk';
@@ -10,7 +11,9 @@ import { applySeoMetadata } from '../lib/seo';
 
 export default function SearchPage(): React.JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { client, config, configReady, theme } = useStorefront();
+  const { client, configReady, theme } = useStorefront();
+  const { locale, localizePath } = useI18n();
+  const isVi = locale.startsWith('vi');
 
   const urlQuery = searchParams.get('q') ?? '';
   const sortParam = (searchParams.get('sort') as StorefrontProductSort | null) ?? 'newest';
@@ -58,6 +61,7 @@ export default function SearchPage(): React.JSX.Element {
         q: urlQuery.trim() || undefined,
         sort: sortParam,
         limit: 12,
+        locale,
       });
       setResults(page.items);
       setNextCursor(page.next_cursor);
@@ -68,7 +72,7 @@ export default function SearchPage(): React.JSX.Element {
     } finally {
       setLoading(false);
     }
-  }, [client, configReady, sortParam, urlQuery]);
+  }, [client, configReady, locale, sortParam, urlQuery]);
 
   useEffect(() => {
     void runSearch();
@@ -83,6 +87,7 @@ export default function SearchPage(): React.JSX.Element {
         sort: sortParam,
         limit: 12,
         cursor: nextCursor,
+        locale,
       });
       setResults((prev) => [...prev, ...page.items]);
       setNextCursor(page.next_cursor);
@@ -96,12 +101,14 @@ export default function SearchPage(): React.JSX.Element {
   return (
     <div>
       <nav className="sf-breadcrumbs" aria-label="Breadcrumb">
-        <Link to="/">Home</Link>
+        <Link to={localizePath('/')}>{isVi ? 'Trang chủ' : 'Home'}</Link>
         <span aria-hidden="true">/</span>
-        <span aria-current="page">Search</span>
+        <span aria-current="page">{isVi ? 'Tìm kiếm' : 'Search'}</span>
       </nav>
 
-      <h1 style={{ fontSize: 'clamp(24px, 3vw, 34px)', marginBottom: 16 }}>Search Catalog</h1>
+      <h1 style={{ fontSize: 'clamp(24px, 3vw, 34px)', marginBottom: 16 }}>
+        {isVi ? 'Tìm kiếm sản phẩm (Hỗ trợ không dấu)' : 'Search Catalog'}
+      </h1>
 
       <form
         className="sf-toolbar"
@@ -187,7 +194,7 @@ export default function SearchPage(): React.JSX.Element {
               : 'No published products are currently available.'
           }
           action={
-            <Link to="/products" className="sf-btn sf-btn-secondary">
+            <Link to={localizePath('/products')} className="sf-btn sf-btn-secondary">
               Browse all products
             </Link>
           }
@@ -196,7 +203,7 @@ export default function SearchPage(): React.JSX.Element {
         <>
           <div className="sf-product-grid" data-testid="search-results-grid">
             {results.map((product) => (
-              <ProductCard key={product.id} product={product} locale={config.defaultLocale} />
+              <ProductCard key={product.id} product={product} locale={locale} />
             ))}
           </div>
           {nextCursor ? (

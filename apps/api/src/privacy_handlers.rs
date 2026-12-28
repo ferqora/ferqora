@@ -217,7 +217,7 @@ pub(crate) async fn handle_admin_privacy_inventory(
         StatusCode::OK,
         Json(serde_json::json!({
             "policy_version": PRIVACY_POLICY_VERSION,
-            "schema_version": 15,
+            "schema_version": ferqora_foundation::LATEST_SCHEMA_VERSION,
             "responsibility_boundary_note": "FERQORA provides technical privacy controls only; legal controller/processor roles require qualified counsel review per deployment and jurisdiction.",
             "active_data_residency_regions": 0,
             "countries_marked_supported": 0,
@@ -627,6 +627,24 @@ pub(crate) async fn handle_admin_upsert_retention_policy(
     let action = RetentionAction::from_str(&body.action)
         .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
     let actor = staff_user_id(&principal);
+    if body.platform_wide {
+        let is_platform_admin =
+            crate::readiness_service::GlobalReadinessAggregationService::is_active_platform_admin(
+                &state.pool,
+                actor,
+            )
+            .await
+            .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
+        if !is_platform_admin {
+            return Err(HttpAppError::from_domain(
+                DomainError::Forbidden {
+                    code: "PLATFORM_ADMIN_REQUIRED",
+                    message: "Only active platform administrators may modify platform-wide retention policies".to_string(),
+                },
+                trace.request_id,
+            ));
+        }
+    }
 
     let saved = PgPrivacyGovernanceRepository::upsert_retention_policy(
         &state.pool,
@@ -839,6 +857,24 @@ pub(crate) async fn handle_admin_upsert_privacy_region(
     let transfer_status = DataTransferStatus::from_str(&body.transfer_status)
         .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
     let actor = staff_user_id(&principal);
+    if body.platform_wide {
+        let is_platform_admin =
+            crate::readiness_service::GlobalReadinessAggregationService::is_active_platform_admin(
+                &state.pool,
+                actor,
+            )
+            .await
+            .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
+        if !is_platform_admin {
+            return Err(HttpAppError::from_domain(
+                DomainError::Forbidden {
+                    code: "PLATFORM_ADMIN_REQUIRED",
+                    message: "Only active platform administrators may modify platform-wide residency policies".to_string(),
+                },
+                trace.request_id,
+            ));
+        }
+    }
 
     let saved = PgPrivacyGovernanceRepository::upsert_data_region_policy(
         &state.pool,
@@ -946,7 +982,10 @@ pub(crate) async fn handle_storefront_create_dsar(
         "replayed": res.replayed,
         "message": "Your privacy request has been received. If matching records exist for this store, identity verification is required before fulfillment."
     });
-    if state.config.env != AppEnvironment::Production {
+    if matches!(
+        state.config.env,
+        AppEnvironment::Test | AppEnvironment::Development
+    ) {
         if let Some(tok) = res.verification_challenge_token {
             payload["verification_challenge_token"] = serde_json::Value::String(tok);
         }

@@ -6,10 +6,12 @@
 //! - Allowed internal crate dependencies: `L0`, `ferqora-store`, `ferqora-identity`
 
 pub mod b2b;
+pub mod portal;
 pub mod privacy_governance;
 pub mod store_credit;
 
 pub use b2b::*;
+pub use portal::*;
 pub use store_credit::*;
 
 pub use privacy_governance::{

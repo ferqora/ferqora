@@ -36,8 +36,11 @@ ferqora-promotion.workspace = true
 ferqora-shipping.workspace = true
 ferqora-store.workspace = true
 ferqora-tax.workspace = true
+hex.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true
@@ -45,6 +48,5 @@ uuid.workspace = true
 
 [dev-dependencies]
 ferqora-migrator.workspace = true
-hex.workspace = true
-sha2.workspace = true
+hmac.workspace = true
 tower.workspace = true

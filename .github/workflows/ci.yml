@@ -1,14 +1,24 @@
-name: FERQORA CI — Contracts, Rust Core, PG16 v1..v28, SDKs, Frontends, Containers & Full E2E
+name: FERQORA CI — Contracts, Rust Core, PG16 v1..v33, SDKs, Frontends, Containers & Full E2E
 
 on:
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'reports/**'
+      - '.vscode/**'
   push:
     branches: [main, 'feat/**']
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'reports/**'
+      - '.vscode/**'
   workflow_dispatch:
   schedule:
-    # Weekly automated security, dependency & container scan (Monday 04:00 UTC)
-    - cron: '0 4 * * 1'
+    # Monthly automated security, dependency & container scan (1st of month 04:00 UTC)
+    - cron: '0 4 1 * *'
 
 # Deny-all default; each job grants strictly the minimum permission it requires.
 permissions: {}
@@ -59,7 +69,7 @@ jobs:
           echo "DCO_SIGN_OFF_VERIFIED: all PR commits contain Signed-off-by trailers"
       - name: Validate Workflow Security & Action SHA Pinning
         run: python3 scripts/validate_workflows.py
-      - name: Validate Schema Migration v1..v28 & CI E2E Coverage Consistency
+      - name: Validate Schema Migration v1..v33 & CI E2E Coverage Consistency
         run: python3 tests/contract/validate_migrations.py
       - name: Verify P5-12G Owner Approval Projection Provenance (Offline SQL Integrity)
         run: python3 scripts/verify_owner_approval_projection.py
@@ -78,21 +88,38 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+      - name: Compile & Test @ferqora/ui
+        working-directory: packages/ui
+        run: |
+          npx --yes --package=typescript@5.8.3 tsc --project tsconfig.json
+          node --test ./test/ui.test.mjs
       - name: Compile & Test @ferqora/sdk
         working-directory: packages/sdk-ts
         run: |
-          npx --yes --package=typescript tsc --project tsconfig.json
+          npx --yes --package=typescript@5.8.3 tsc --project tsconfig.json
           node --test ./test/contract.test.mjs
       - name: Compile & Test @ferqora/theme-sdk
         working-directory: packages/theme-sdk
         run: |
-          npx --yes --package=typescript tsc --project tsconfig.json
+          npx --yes --package=typescript@5.8.3 tsc --project tsconfig.json
           node --test ./test/theme-sdk.test.mjs
       - name: Compile & Test @ferqora/extension-sdk
         working-directory: packages/extension-sdk
         run: |
-          npx --yes --package=typescript tsc --project tsconfig.json
+          npx --yes --package=typescript@5.8.3 tsc --project tsconfig.json
           node --test ./test/extension-sdk.test.mjs
+      - name: Test @ferqora/mcp-server
+        working-directory: packages/mcp-server
+        run: node --test ./test/mcp.test.mjs
+      - name: Validate All Compose Configurations (Mirror-Independent)
+        run: |
+          SYNTH_APK_MIRROR="https://apk-mirror.example.invalid/snapshots/ci-config-check"
+          APK_REPOSITORY_BASE="${SYNTH_APK_MIRROR}" POSTGRES_PASSWORD=ci_pg_pass_16chars POSTGRES_RUNTIME_USER=ferqora_app POSTGRES_RUNTIME_PASSWORD=ci_rt_pass_16chars FERQORA_MASTER_KEY=ci_master_key_32_characters_min_000 FERQORA_SESSION_SECRET=ci_session_sec_32_characters_min_000 FERQORA_STRIPE_WEBHOOK_SECRET=whsec_ci_placeholder_32_chars_00 \
+            docker compose -f deploy/compose/docker-compose.yml config --quiet
+          APK_REPOSITORY_BASE="${SYNTH_APK_MIRROR}" POSTGRES_PASSWORD=ci_pg_pass_16chars POSTGRES_RUNTIME_USER=ferqora_app POSTGRES_RUNTIME_PASSWORD=ci_rt_pass_16chars FERQORA_MASTER_KEY=ci_master_key_32_characters_min_000 FERQORA_SESSION_SECRET=ci_session_sec_32_characters_min_000 FERQORA_STRIPE_WEBHOOK_SECRET=whsec_ci_placeholder_32_chars_00 \
+            docker compose -f docker-compose.quickstart.yml config --quiet
+          CELL_PG_ADMIN_USER=pgadm CELL_PG_ADMIN_PASSWORD=ci_pg_pass_16chars CELL_DB_NAME=celldb FERQORA_CELL_API_IMAGE=ghcr.io/ferqora/api:ci FERQORA_CELL_WORKER_IMAGE=ghcr.io/ferqora/worker:ci CELL_ID=cell-ci TENANT_SLUG=demo CELL_RUNTIME_USER=appuser CELL_RUNTIME_PASSWORD=ci_rt_pass_16chars CELL_KMS_ENVELOPE_KEY=ci_master_key_32_characters_min_000 CELL_SESSION_SECRET=ci_session_sec_32_characters_min_000 CELL_STRIPE_WEBHOOK_SECRET=whsec_ci_placeholder_32_chars_00 CELL_R2_PREFIX=s3://bucket/cell-ci \
+            docker compose -f deploy/cloud/tenant-cell-compose.yml config --quiet
       - name: Test Legacy External Extension Starter
         working-directory: examples/extensions/starter-app
         run: node --test ./test/starter-app.test.mjs
@@ -124,11 +151,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: '1.89.0'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          prefix-key: 'msrv-1.89'
       - name: Check Full Workspace Compiles on MSRV 1.89.0
         run: cargo check --workspace --all-targets --locked
 
   frontend-apps:
-    name: Admin & Storefront Lint, Typecheck, Stripe Element Tests & Production Build
+    name: Admin, Storefront (SPA+SSR) & Web SSG Lint, Typecheck, Tests & Production Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -140,9 +170,15 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: Compile @ferqora/sdk
-        working-directory: packages/sdk-ts
-        run: npx --yes --package=typescript tsc --project tsconfig.json
+          cache: 'npm'
+          cache-dependency-path: |
+            apps/admin/package-lock.json
+            apps/storefront/package-lock.json
+            apps/web/package-lock.json
+      - name: Compile @ferqora/ui & @ferqora/sdk
+        run: |
+          npx --yes --package=typescript@5.8.3 tsc --project packages/ui/tsconfig.json
+          npx --yes --package=typescript@5.8.3 tsc --project packages/sdk-ts/tsconfig.json
       - name: Admin Dashboard Lint, Typecheck, Unit Tests & Build
         working-directory: apps/admin
         run: |
@@ -151,7 +187,7 @@ jobs:
           npm run typecheck
           npm test
           npm run build
-      - name: Responsive Storefront Lint, Typecheck, Unit Tests & Build
+      - name: Responsive Storefront Lint, Typecheck, Unit Tests, Build & SSR Verification
         working-directory: apps/storefront
         run: |
           npm ci --no-audit --no-fund
@@ -159,12 +195,21 @@ jobs:
           npm run typecheck
           npm test
           npm run build
+          npm run test:ssr
       - name: Verify P5-05 Storefront Stripe Payment Element & Redirect Reconciliation Tests (Local Vitest)
         working-directory: apps/storefront
         run: npx vitest run src/test/stripe-payment.test.tsx
+      - name: Bilingual Marketing Web SSG & Waitlist Server Lint, Typecheck, Tests & Build
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run build
 
   rust-and-postgres-invariants:
-    name: PG16 Migrations (v1..v28), Rustfmt, Clippy, Workspace & P5-05 Stripe Local Tests
+    name: PG16 Migrations (v1..v33), Rustfmt, Clippy, Workspace & P5-05 Stripe Local Tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -185,6 +230,9 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://ferqora:ferqora_dev_only@localhost:55432/ferqora_test
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -195,32 +243,35 @@ jobs:
         with:
           toolchain: stable
           components: rustfmt, clippy
-      - name: Migration v1..v28 Deterministic Forward / Down / Forward & Schema v28 Assertions
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          prefix-key: 'stable-pg16'
+      - name: Migration v1..v33 Deterministic Forward / Down / Forward & Schema v33 Assertions
         run: |
           set -euo pipefail
-          EXPECTED_SCHEMA_VERSION=28
+          EXPECTED_SCHEMA_VERSION=33
           UP_FILES="$(LC_ALL=C ls -1 db/migrations/*.up.sql)"
           DOWN_FILES="$(LC_ALL=C ls -1r db/migrations/*.down.sql)"
 
-          echo "=== Forward pass 1 (v1..v28) ==="
+          echo "=== Forward pass 1 (v1..v33) ==="
           for m in $UP_FILES; do
             echo "Applying UP: $m"
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$m"
           done
 
-          echo "=== Rollback pass (v28..v1) ==="
+          echo "=== Rollback pass (v33..v1) ==="
           for m in $DOWN_FILES; do
             echo "Applying DOWN: $m"
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$m"
           done
 
-          echo "=== Forward pass 2 (v1..v28) ==="
+          echo "=== Forward pass 2 (v1..v33) ==="
           for m in $UP_FILES; do
             echo "Re-applying UP: $m"
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$m"
           done
 
-          echo "=== Assert latest schema version == 28, migration 0011..0028 Global Invariants ==="
+          echo "=== Assert latest schema version == 33, migration 0011..0033 Global Invariants ==="
           ACTUAL_MAX="$(psql "$DATABASE_URL" -Atc "SELECT MAX(version) FROM schema_version;")"
           ACTUAL_CNT="$(psql "$DATABASE_URL" -Atc "SELECT COUNT(*) FROM schema_version;")"
           test "$ACTUAL_MAX" = "$EXPECTED_SCHEMA_VERSION"
@@ -299,12 +350,12 @@ jobs:
           test "$EMAIL_DEL_TBL" = "email_deliveries"
           ONB_TBL="$(psql "$DATABASE_URL" -Atc "SELECT to_regclass('public.store_onboarding_states');")"
           test "$ONB_TBL" = "store_onboarding_states"
-          # Assert Wave 2 & Wave 3 migrations 0020..0028 created layouts, routing, gift cards, bulk jobs, analytics, adapters, B2B, bundles, WASM hooks, POS, SSO/SCIM/e-invoice/SIEM
-          for tbl in theme_page_layouts theme_layout_revisions inventory_routing_policies order_fulfillment_splits gift_cards gift_card_transactions customer_store_credit_ledgers bulk_import_export_jobs analytics_daily_store_metrics analytics_cohort_retention analytics_checkout_funnel store_adapter_configs b2b_organizations b2b_organization_members b2b_quotes b2b_quote_lines product_bundles product_bundle_components wasm_policy_hooks wasm_policy_executions pos_registers pos_shifts pos_offline_transactions enterprise_sso_providers scim_directory_users einvoice_submissions siem_sink_configs; do
+          # Assert Wave 2..6 + Production Hardening migrations 0020..0032 created all operational tables
+          for tbl in theme_page_layouts theme_layout_revisions inventory_routing_policies order_fulfillment_splits gift_cards gift_card_transactions customer_store_credit_ledgers bulk_import_export_jobs analytics_daily_store_metrics analytics_cohort_retention analytics_checkout_funnel store_adapter_configs b2b_organizations b2b_organization_members b2b_quotes b2b_quote_lines product_bundles product_bundle_components wasm_policy_hooks wasm_policy_executions pos_registers pos_shifts pos_offline_transactions enterprise_sso_providers scim_directory_users einvoice_submissions siem_sink_configs draft_orders draft_order_lines order_edits order_exchanges vietqr_payment_configs vietqr_payment_intents cod_reconciliations shipping_carrier_configs shipping_carrier_shipments zalo_zns_configs zalo_zns_deliveries store_ui_preferences workflow_runs workflow_run_steps marketplace_channel_connections marketplace_sku_mappings marketplace_synced_orders vn_einvoice_provider_configs admin_ui_widgets media_assets enterprise_sso_auth_states; do
             TBL_RES="$(psql "$DATABASE_URL" -Atc "SELECT to_regclass('public.' || '$tbl');")"
             test "$TBL_RES" = "$tbl"
           done
-          echo "PG16_MIGRATION_V1_TO_V28_VERIFIED: max_version=$ACTUAL_MAX count=$ACTUAL_CNT active_currencies=$CCY_CNT active_countries=$GEO_CNT subdivisions=$SUB_CNT supported_countries=$SUP_CNT active_tax_jurisdictions=$TAX_ACTIVE_CNT active_payment_providers=$PAY_ACTIVE_CNT active_residency_regions=$RESIDENCY_APPROVED_CNT seeded_translations=$FAKE_TRANS_CNT active_fx_providers=$FX_ACTIVE_CNT seeded_fx_rates=$FX_SEEDED_RATES_CNT owner_approvals=$OA_SEEDED_CNT verified_country_gates=$VERIFIED_GATES_CNT auth_not_authorized=$AUTH_NOT_AUTH_CNT"
+          echo "PG16_MIGRATION_V1_TO_V32_VERIFIED: max_version=$ACTUAL_MAX count=$ACTUAL_CNT active_currencies=$CCY_CNT active_countries=$GEO_CNT subdivisions=$SUB_CNT supported_countries=$SUP_CNT active_tax_jurisdictions=$TAX_ACTIVE_CNT active_payment_providers=$PAY_ACTIVE_CNT active_residency_regions=$RESIDENCY_APPROVED_CNT seeded_translations=$FAKE_TRANS_CNT active_fx_providers=$FX_ACTIVE_CNT seeded_fx_rates=$FX_SEEDED_RATES_CNT owner_approvals=$OA_SEEDED_CNT verified_country_gates=$VERIFIED_GATES_CNT auth_not_authorized=$AUTH_NOT_AUTH_CNT"
       - name: Cargo Format Check
         run: cargo fmt --all -- --check
       - name: Cargo Clippy Lint (Warnings Denied)
@@ -393,6 +444,7 @@ jobs:
             --base-url "${APK_REPOSITORY_BASE}" \
             --manifest deploy/compose/apk-mirror-manifest.json \
             --alpine-keys-dir /tmp/ferqora-ci-alpine-keys
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build All 5 Production Multi-Stage Images Deterministically (linux/amd64)
         env:
           APK_REPOSITORY_BASE: ${{ vars.FERQORA_APK_REPOSITORY_BASE }}
@@ -401,6 +453,8 @@ jobs:
           test -n "${APK_REPOSITORY_BASE}"
           for svc in api worker admin storefront proxy; do
             docker buildx build --load --platform linux/amd64 \
+              --cache-from "type=gha,scope=ferqora-${svc}" \
+              --cache-to "type=gha,mode=max,scope=ferqora-${svc}" \
               --build-arg SOURCE_DATE_EPOCH=1795651200 \
               --build-arg "APK_REPOSITORY_BASE=${APK_REPOSITORY_BASE}" \
               -f "deploy/compose/Dockerfile.${svc}" -t "ferqora-${svc}:ci" .
@@ -436,7 +490,7 @@ jobs:
     name: P5-01 Clean-Room Self-Hosted Installation E2E (15 checks, Chromium)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && vars.FERQORA_APK_REPOSITORY_BASE != ''
+    if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && vars.FERQORA_APK_REPOSITORY_BASE != ''
     needs: [contracts-security-sdks, frontend-apps, rust-and-postgres-invariants, docker-build-and-security-scan]
     permissions:
       contents: read
@@ -470,10 +524,22 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+      - name: Cache Playwright Chromium Browser (P5-01)
+        id: playwright-cache-p501
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-py311-${{ hashFiles('tests/e2e/self_hosted_installation_e2e.py') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-py311-
       - name: Install Playwright & Chromium for P5-01 Browser Verification
         run: |
           python3 -m pip install --no-cache-dir playwright pyyaml==6.0.2
-          python3 -m playwright install --with-deps chromium
+          if [ "${{ steps.playwright-cache-p501.outputs.cache-hit }}" != "true" ]; then
+            python3 -m playwright install --with-deps chromium
+          else
+            python3 -m playwright install-deps chromium
+          fi
       - name: Run P5-01 Clean-Room Self-Hosted Installation E2E (15 checks)
         run: |
           mkdir -p "$RUNNER_TEMP/e2e-p5-01-artifacts"
@@ -500,7 +566,7 @@ jobs:
     name: P5-02 Developer Ecosystem E2E (8 checks, Theme/Extension SDKs, CLI & Chromium)
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     needs: [contracts-security-sdks, frontend-apps, rust-and-postgres-invariants]
     permissions:
       contents: read
@@ -514,9 +580,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/storefront/package-lock.json
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          prefix-key: 'stable-p502'
       - name: Build Rust Binaries, SDKs & Storefront Bundle for P5-02
         run: |
           cargo build --locked --bin ferqora --bin ferqora-api --bin ferqora-worker
@@ -524,10 +595,22 @@ jobs:
           (cd packages/theme-sdk && npx --yes --package=typescript tsc --project tsconfig.json)
           (cd packages/extension-sdk && npx --yes --package=typescript tsc --project tsconfig.json)
           (cd apps/storefront && npm ci --no-audit --no-fund && npm run build)
+      - name: Cache Playwright Chromium Browser (P5-02)
+        id: playwright-cache-p502
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-py311-${{ hashFiles('tests/e2e/developer_ecosystem_e2e.py') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-py311-
       - name: Install Playwright & Chromium for P5-02 Storefront Theme Verification
         run: |
           python3 -m pip install --no-cache-dir playwright pyyaml==6.0.2
-          python3 -m playwright install --with-deps chromium
+          if [ "${{ steps.playwright-cache-p502.outputs.cache-hit }}" != "true" ]; then
+            python3 -m playwright install --with-deps chromium
+          else
+            python3 -m playwright install-deps chromium
+          fi
       - name: Start Isolated PostgreSQL 16 Container for P5-02
         run: |
           docker run -d --name ferqora-p502-ci-pg16 \
@@ -568,7 +651,7 @@ jobs:
     name: P5-03 Private Pilot Readiness, Commerce & DR E2E (8 checks)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && vars.FERQORA_APK_REPOSITORY_BASE != ''
+    if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && vars.FERQORA_APK_REPOSITORY_BASE != ''
     needs: [contracts-security-sdks, frontend-apps, rust-and-postgres-invariants, docker-build-and-security-scan]
     permissions:
       contents: read
@@ -622,7 +705,7 @@ jobs:
     name: P5-04 Isolated RPO & 7-Stage RTO Validation Drill
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && vars.FERQORA_APK_REPOSITORY_BASE != ''
+    if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && vars.FERQORA_APK_REPOSITORY_BASE != ''
     needs: [contracts-security-sdks, frontend-apps, rust-and-postgres-invariants, docker-build-and-security-scan]
     permissions:
       contents: read

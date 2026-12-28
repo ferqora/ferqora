@@ -33,6 +33,8 @@ async fn wait_for_shutdown_signal() {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    ferqora_observability::init_structured_json_logging("ferqora-worker");
+
     let config = WorkerConfig::from_env()?;
     let pool = config.db_pool_config().connect_pool().await?;
 

@@ -43,12 +43,16 @@ use uuid::Uuid;
 
 pub mod adapters;
 pub mod bulk_jobs;
-pub mod wasm_sandbox;
-pub use wasm_sandbox::*;
 pub mod email;
+pub mod wasm_sandbox;
+pub mod worker_dispatch;
+pub mod zalo_zns;
 pub use adapters::*;
 pub use bulk_jobs::*;
 pub use email::*;
+pub use wasm_sandbox::*;
+pub use worker_dispatch::*;
+pub use zalo_zns::*;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -1994,7 +1998,7 @@ impl WebhookHttpTransport for PinnedHttp1Transport {
             let timeout = StdDuration::from_millis(req.timeout_ms.max(500));
 
             let op = async {
-                let mut stream = TcpStream::connect(req.pinned_addr)
+                let stream = TcpStream::connect(req.pinned_addr)
                     .await
                     .map_err(|e| format!("TCP connect failed: {e}"))?;
 
@@ -2018,33 +2022,85 @@ impl WebhookHttpTransport for PinnedHttp1Transport {
                     req.raw_body.len()
                 );
 
-                stream
-                    .write_all(head.as_bytes())
-                    .await
-                    .map_err(|e| format!("HTTP header write failed: {e}"))?;
-                stream
-                    .write_all(&req.raw_body)
-                    .await
-                    .map_err(|e| format!("HTTP body write failed: {e}"))?;
-                stream
-                    .flush()
-                    .await
-                    .map_err(|e| format!("HTTP flush failed: {e}"))?;
-
                 // Read up to 16 KiB headers + max_response_bytes body so a hostile endpoint cannot OOM the worker
                 let cap = req.max_response_bytes.saturating_add(16_384);
                 let mut buf = Vec::with_capacity(4096);
-                let mut chunk = [0u8; 4096];
-                while buf.len() < cap {
-                    let n = stream
-                        .read(&mut chunk)
+
+                // Enforce real TLS 1.2/1.3 + SNI verification for all external HTTPS webhook endpoints.
+                // Loopback addresses are forbidden by SSRF checks in production and can only appear
+                // under explicit `with_test_socket_override` local plaintext test servers.
+                if req.url.starts_with("https://") && !req.pinned_addr.ip().is_loopback() {
+                    let sni_host = req
+                        .host_header
+                        .split(':')
+                        .next()
+                        .unwrap_or(&req.host_header)
+                        .trim_matches(|c| c == '[' || c == ']');
+                    let mut root_store = tokio_rustls::rustls::RootCertStore::empty();
+                    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+                    let tls_cfg = tokio_rustls::rustls::ClientConfig::builder()
+                        .with_root_certificates(root_store)
+                        .with_no_client_auth();
+                    let connector = tokio_rustls::TlsConnector::from(Arc::new(tls_cfg));
+                    let server_name = rustls_pki_types::ServerName::try_from(sni_host.to_string())
+                        .map_err(|_| format!("Invalid TLS SNI hostname '{sni_host}'"))?;
+                    let mut tls_stream = connector
+                        .connect(server_name, stream)
                         .await
-                        .map_err(|e| format!("HTTP response read failed: {e}"))?;
-                    if n == 0 {
-                        break;
+                        .map_err(|e| format!("TLS handshake failed: {e}"))?;
+
+                    tls_stream
+                        .write_all(head.as_bytes())
+                        .await
+                        .map_err(|e| format!("HTTPS header write failed: {e}"))?;
+                    tls_stream
+                        .write_all(&req.raw_body)
+                        .await
+                        .map_err(|e| format!("HTTPS body write failed: {e}"))?;
+                    tls_stream
+                        .flush()
+                        .await
+                        .map_err(|e| format!("HTTPS flush failed: {e}"))?;
+
+                    let mut chunk = [0u8; 4096];
+                    while buf.len() < cap {
+                        let n = tls_stream
+                            .read(&mut chunk)
+                            .await
+                            .map_err(|e| format!("HTTPS response read failed: {e}"))?;
+                        if n == 0 {
+                            break;
+                        }
+                        let take = n.min(cap - buf.len());
+                        buf.extend_from_slice(&chunk[..take]);
                     }
-                    let take = n.min(cap - buf.len());
-                    buf.extend_from_slice(&chunk[..take]);
+                } else {
+                    let mut stream = stream;
+                    stream
+                        .write_all(head.as_bytes())
+                        .await
+                        .map_err(|e| format!("HTTP header write failed: {e}"))?;
+                    stream
+                        .write_all(&req.raw_body)
+                        .await
+                        .map_err(|e| format!("HTTP body write failed: {e}"))?;
+                    stream
+                        .flush()
+                        .await
+                        .map_err(|e| format!("HTTP flush failed: {e}"))?;
+
+                    let mut chunk = [0u8; 4096];
+                    while buf.len() < cap {
+                        let n = stream
+                            .read(&mut chunk)
+                            .await
+                            .map_err(|e| format!("HTTP response read failed: {e}"))?;
+                        if n == 0 {
+                            break;
+                        }
+                        let take = n.min(cap - buf.len());
+                        buf.extend_from_slice(&chunk[..take]);
+                    }
                 }
 
                 let mut headers = [httparse::EMPTY_HEADER; 64];

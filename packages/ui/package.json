@@ -1,0 +1,25 @@
+{
+  "name": "@ferqora/ui",
+  "version": "2.1.0",
+  "description": "FERQORA Sovereign Emerald Design System — WCAG 2.2 AA/AAA tokens, CSS variable generator, brand SVG kit, and shared UI primitives",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./tokens.json": "./tokens.json",
+    "./brand/*": "./brand/*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "test": "npm run build && node --test ./test/ui.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3"
+  },
+  "license": "Apache-2.0"
+}

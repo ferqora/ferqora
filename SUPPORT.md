@@ -8,8 +8,8 @@ Thank you for using and evaluating **FERQORA Self-Hosted Community Edition**!
    - Self-hosting, portable APK mirror bootstrap, Docker Compose, TLS, backups, restore, upgrade & rollback: [docs/38-self-hosted-community-edition-guide.md](docs/38-self-hosted-community-edition-guide.md)
    - Developer environment, Rust workspace, database migrations & worker runbook: [docs/13-developer-setup-and-operations.md](docs/13-developer-setup-and-operations.md)
    - OpenAPI 3.1 contract: [specs/openapi-v1.yaml](specs/openapi-v1.yaml)
-2. **Questions & Self-Hosting Discussion:** Use **[GitHub Discussions](https://github.com/duongtm69/ferqora/discussions)** on this repository.
-3. **Bug Reports & Feature Requests:** Open a **[GitHub Issue](https://github.com/duongtm69/ferqora/issues/new/choose)** with:
+2. **Questions & Self-Hosting Discussion:** Use **[GitHub Discussions](https://github.com/ferqora/ferqora/discussions)** on this repository.
+3. **Bug Reports & Feature Requests:** Open a **[GitHub Issue](https://github.com/ferqora/ferqora/issues/new/choose)** with:
    - Exact FERQORA version / commit SHA
    - Host OS, CPU architecture (`x86_64` / `aarch64`), Rust/Node/Docker/PostgreSQL versions
    - Exact reproduction steps and sanitized logs (never include secrets, API keys, `.env` contents, or customer PII)

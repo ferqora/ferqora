@@ -20,6 +20,7 @@ COPY crates ./crates
 COPY apps ./apps
 COPY db ./db
 COPY templates ./templates
+COPY themes ./themes
 
 RUN CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS} cargo build --release --locked --bin ferqora-api --bin ferqora --bin ferqora-worker && \
     strip /workspace/target/release/ferqora-api /workspace/target/release/ferqora /workspace/target/release/ferqora-worker

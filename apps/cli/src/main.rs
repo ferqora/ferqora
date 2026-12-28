@@ -3,20 +3,25 @@ use std::{collections::HashMap, env, fs, path::PathBuf, process::ExitCode};
 use ferqora_api::ApiConfig;
 use ferqora_cli::{
     create_storefront_publishable_key, run_backup, run_bootstrap_admin, run_doctor,
-    run_extension_init, run_extension_validate, run_restore, run_theme_init, run_theme_validate,
-    validate_config, version_report, CheckStatus,
+    run_extension_init, run_extension_validate, run_markets_enable, run_restore, run_seed_demo,
+    run_theme_init, run_theme_validate, validate_config, version_report, CheckStatus,
 };
 use ferqora_foundation::{DomainError, MigrationRunner, LATEST_SCHEMA_VERSION};
 
 fn print_usage() {
     eprintln!(
-        "ferqora — FERQORA Self-Hosted Operations & Installation CLI\n\n\
+        "  ╔══════════════════════════════════════════════════════════════╗\n\
+           ║  ◆ FERQORA — Open Commerce Built with Rust (v2.0)           ║\n\
+           ╚══════════════════════════════════════════════════════════════╝\n\n\
+         ferqora — FERQORA Self-Hosted Operations & Installation CLI\n\n\
          USAGE:\n\
            ferqora version [--json]\n\
            ferqora config validate [--json]\n\
            ferqora doctor [--api-url http://127.0.0.1:8080/readyz] [--json]\n\
            ferqora migrate [--json]\n\
            ferqora bootstrap-admin --store-slug <slug> --store-name <name> --email <email> --full-name <name> [--currency USD] [--create-publishable-key]\n\
+           ferqora seed-demo --store-slug <slug> [--theme dawn|atelier|pulse|botanica] [--no-orders] [--allow-production-demo] [--json]\n\
+           ferqora markets enable --store-slug <slug> (--all | --countries VN,US,SG) --acknowledge-compliance [--tax-bps 0] [--shipping-minor 0] [--json]\n\
            ferqora storefront-key create --store-slug <slug> [--name <label>] [--json]\n\
            ferqora backup --output <file.dump> [--json]\n\
            ferqora restore --input <file.dump> --confirm-restore <db_name> [--json]\n\
@@ -24,7 +29,7 @@ fn print_usage() {
            ferqora theme validate <path> [--json]\n\
            ferqora extension init <name> [--dir <path>] [--force] [--json]\n\
            ferqora extension validate <path> [--json]\n\
-           ferqora migrate-import --platform <shopify|magento2> --store-slug <slug> --input <csv_file> [--json]\n\
+           ferqora migrate-import --platform <standard_csv|legacy_erp> --store-slug <slug> --input <csv_file> [--json]\n\
            ferqora cloud cell-plan --slug <slug> [--region us-east|eu-central|ap-southeast] [--tier starter|growth|scale|enterprise] [--domain <fqdn>] [--json]\n\
            ferqora cloud verify-pitr --slug <slug> --sha256 <hex> --rpo-min <n> --rto-min <n> [--json]\n\
            ferqora cloud support-grant --slug <slug> --operator <email> --approval-ref <ref> --reason <text> --ttl-seconds <n> [--json]\n\
@@ -145,6 +150,10 @@ async fn main() -> ExitCode {
         }
         "migrate" => run_migrate_cmd(&vars, json_mode).await,
         "bootstrap-admin" => run_bootstrap_cmd(&args[1..]).await,
+        "seed-demo" => run_seed_demo_cmd(&args[1..], &vars, json_mode).await,
+        "markets" if args.get(1).map(String::as_str) == Some("enable") => {
+            run_markets_enable_cmd(&args[2..], &vars, json_mode).await
+        }
         "storefront-key" if args.get(1).map(String::as_str) == Some("create") => {
             run_storefront_key_cmd(&args[2..], &vars, json_mode).await
         }
@@ -806,7 +815,7 @@ async fn run_migrate_import_cmd(
         .as_deref()
         .ok_or_else(|| DomainError::Validation {
             code: "MISSING_PLATFORM",
-            message: "--platform <shopify|magento2> is required".to_string(),
+            message: "--platform <standard_csv|legacy_erp> is required".to_string(),
         })?
         .parse()?;
     let slug = store_slug.ok_or_else(|| DomainError::Validation {
@@ -1182,6 +1191,217 @@ async fn run_cloud_exit_export(
             manifest.schema_version,
             manifest.sql_dump_sha256,
             manifest.sql_dump_bytes
+        );
+    }
+    Ok(true)
+}
+
+async fn run_seed_demo_cmd(
+    args: &[String],
+    vars: &HashMap<String, String>,
+    json_mode: bool,
+) -> Result<bool, DomainError> {
+    let mut store_slug: Option<String> = None;
+    let mut theme = "dawn".to_string();
+    let mut include_orders = true;
+    let mut allow_prod = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--store-slug" => {
+                i += 1;
+                store_slug = args.get(i).cloned();
+            }
+            "--theme" => {
+                i += 1;
+                if let Some(t) = args.get(i) {
+                    theme = t.clone();
+                }
+            }
+            "--no-orders" => {
+                include_orders = false;
+            }
+            "--allow-production-demo" => {
+                allow_prod = true;
+            }
+            "--json" => {}
+            other => {
+                return Err(DomainError::Validation {
+                    code: "INVALID_CLI_ARG",
+                    message: format!("Unknown flag '{other}' for seed-demo"),
+                });
+            }
+        }
+        i += 1;
+    }
+
+    let is_prod = vars
+        .get("FERQORA_ENV")
+        .is_some_and(|v| v.eq_ignore_ascii_case("production"));
+    if is_prod && !allow_prod {
+        return Err(DomainError::Validation {
+            code: "PRODUCTION_DEMO_SEED_GUARD",
+            message: "Refusing to seed demo data when FERQORA_ENV=production without explicit --allow-production-demo flag".to_string(),
+        });
+    }
+
+    let slug = store_slug.ok_or_else(|| DomainError::Validation {
+        code: "MISSING_STORE_SLUG",
+        message: "--store-slug is required".to_string(),
+    })?;
+    let _ = ferqora_api::demo_seed::normalize_theme_preset(&theme)?;
+
+    let db_url = read_database_url(vars)?;
+    let pool = sqlx::PgPool::connect(&db_url)
+        .await
+        .map_err(|e| DomainError::Database(e.to_string()))?;
+    let report = run_seed_demo(&pool, &slug, &theme, include_orders).await?;
+    pool.close().await;
+
+    if json_mode {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        );
+    } else {
+        println!(
+            "Demo store seeded for '{}' (theme={}, categories={}, products={}, variants={}, customers={}, orders={}, promos={}, themes={}, idempotent_replay={})",
+            slug,
+            report.active_theme_preset,
+            report.categories_seeded,
+            report.products_seeded,
+            report.variants_seeded,
+            report.customers_seeded,
+            report.orders_seeded,
+            report.promotions_seeded,
+            report.themes_registered,
+            report.idempotent_replay
+        );
+    }
+    Ok(true)
+}
+
+async fn run_markets_enable_cmd(
+    args: &[String],
+    vars: &HashMap<String, String>,
+    json_mode: bool,
+) -> Result<bool, DomainError> {
+    let mut store_slug: Option<String> = None;
+    let mut all_mode = false;
+    let mut countries_csv: Option<String> = None;
+    let mut acknowledge = false;
+    let mut tax_bps: i32 = 0;
+    let mut shipping_minor: Option<i64> = None;
+    let mut ensure_fallback_shipping = true;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--store-slug" => {
+                i += 1;
+                store_slug = args.get(i).cloned();
+            }
+            "--all" | "--all-non-sanctioned" => {
+                all_mode = true;
+            }
+            "--countries" => {
+                i += 1;
+                countries_csv = args.get(i).cloned();
+            }
+            "--acknowledge-compliance" => {
+                acknowledge = true;
+            }
+            "--tax-bps" => {
+                i += 1;
+                let raw = args.get(i).ok_or_else(|| DomainError::Validation {
+                    code: "INVALID_CLI_ARG",
+                    message: "--tax-bps requires an integer value (e.g. 0, 800, 1000)".to_string(),
+                })?;
+                tax_bps = raw.parse::<i32>().map_err(|_| DomainError::Validation {
+                    code: "INVALID_TAX_RATE_BPS",
+                    message: format!("Invalid --tax-bps value '{raw}'"),
+                })?;
+            }
+            "--shipping-minor" => {
+                i += 1;
+                let raw = args.get(i).ok_or_else(|| DomainError::Validation {
+                    code: "INVALID_CLI_ARG",
+                    message: "--shipping-minor requires a non-negative integer value".to_string(),
+                })?;
+                shipping_minor = Some(raw.parse::<i64>().map_err(|_| DomainError::Validation {
+                    code: "INVALID_SHIPPING_AMOUNT",
+                    message: format!("Invalid --shipping-minor value '{raw}'"),
+                })?);
+            }
+            "--no-fallback-shipping" => {
+                ensure_fallback_shipping = false;
+            }
+            "--json" => {}
+            other => {
+                return Err(DomainError::Validation {
+                    code: "INVALID_CLI_ARG",
+                    message: format!("Unknown flag '{other}' for markets enable"),
+                });
+            }
+        }
+        i += 1;
+    }
+
+    let slug = store_slug.ok_or_else(|| DomainError::Validation {
+        code: "MISSING_STORE_SLUG",
+        message: "--store-slug is required".to_string(),
+    })?;
+
+    let (mode, country_codes) = if all_mode {
+        ("all_non_sanctioned".to_string(), Vec::new())
+    } else if let Some(csv) = countries_csv {
+        let parsed = csv
+            .split(',')
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>();
+        ("selected".to_string(), parsed)
+    } else {
+        return Err(DomainError::Validation {
+            code: "MISSING_MARKET_TARGET",
+            message: "Specify either --all or --countries VN,US,SG".to_string(),
+        });
+    };
+
+    let req = ferqora_api::self_hosted_markets::SelfHostedMarketActivateRequest {
+        mode,
+        country_codes,
+        acknowledge_legal_responsibility: acknowledge,
+        default_tax_rate_bps: tax_bps,
+        ensure_fallback_shipping,
+        fallback_shipping_minor: shipping_minor,
+    };
+    let _ = ferqora_api::self_hosted_markets::validate_activation_request(&req)?;
+
+    let db_url = read_database_url(vars)?;
+    let pool = sqlx::PgPool::connect(&db_url)
+        .await
+        .map_err(|e| DomainError::Database(e.to_string()))?;
+    let report = run_markets_enable(&pool, &slug, &req).await?;
+    pool.close().await;
+
+    if json_mode {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        );
+    } else {
+        println!(
+            "Self-hosted markets enabled for '{}' (mode={}, total={}, newly_activated={}, already_supported={}, tax_jurisdictions={}, tax_rules_created={}, fallback_shipping_created={})",
+            slug,
+            report.mode,
+            report.total_target_countries,
+            report.activated_countries_count,
+            report.already_supported_count,
+            report.tax_jurisdictions_configured,
+            report.tax_rules_created,
+            report.fallback_shipping_created
         );
     }
     Ok(true)

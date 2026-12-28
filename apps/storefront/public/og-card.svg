@@ -1,0 +1,46 @@
+<svg width="1200" height="630" viewBox="0 0 1200 630" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="FERQORA — Open Commerce Built with Rust">
+  <defs>
+    <linearGradient id="fqOgBg" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#071210"/>
+      <stop offset="55%" stop-color="#0B1816"/>
+      <stop offset="100%" stop-color="#063829"/>
+    </linearGradient>
+    <pattern id="fqOgGrid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#34D399" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="630" fill="url(#fqOgBg)"/>
+  <rect width="1200" height="630" fill="url(#fqOgGrid)"/>
+  <rect x="44" y="44" width="1112" height="542" rx="24" stroke="#34D399" stroke-opacity="0.18" stroke-width="1.5"/>
+
+  <!-- Mark + Wordmark -->
+  <g transform="translate(96 112) scale(1.4)">
+    <path d="M18 6 H46 L58 18 V38 H51 V21 L43 13 H21 L13 21 V43 L21 51 H37 V58 H18 L6 46 V18 L18 6 Z" fill="#FFFFFF"/>
+    <path d="M22 20 H44 V26.5 H29 V31 H40 V37.5 H29 V45 H22 V20 Z" fill="#FFFFFF"/>
+    <path d="M41.5 41.5 L47 36 L58 47 L52.5 52.5 L47 47 L41.5 52.5 L36 47 L41.5 41.5 Z" fill="#10B981"/>
+  </g>
+  <text x="214" y="174" fill="#FFFFFF" font-family="'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif" font-size="52" font-weight="800" letter-spacing="8">FERQORA</text>
+  <rect x="920" y="126" width="184" height="44" rx="10" fill="#10B981" fill-opacity="0.14" stroke="#10B981" stroke-opacity="0.4"/>
+  <text x="1012" y="154" text-anchor="middle" fill="#34D399" font-family="'JetBrains Mono', monospace" font-size="18" font-weight="700">APACHE-2.0</text>
+
+  <!-- Headline -->
+  <text x="96" y="294" fill="#F1F5F3" font-family="'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif" font-size="44" font-weight="700" letter-spacing="-0.8">Effortless to launch. Engineered for scale.</text>
+  <text x="96" y="354" fill="#34D399" font-family="'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif" font-size="44" font-weight="700" letter-spacing="-0.8">Built with Rust. Open by default.</text>
+
+  <!-- Tech Pills -->
+  <g transform="translate(96 430)" font-family="'JetBrains Mono', monospace" font-size="17" font-weight="600">
+    <rect x="0" y="0" width="210" height="44" rx="10" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <text x="105" y="28" text-anchor="middle" fill="#E7EFEA">23 Rust Crates</text>
+
+    <rect x="228" y="0" width="220" height="44" rx="10" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <text x="338" y="28" text-anchor="middle" fill="#E7EFEA">PostgreSQL 16</text>
+
+    <rect x="466" y="0" width="244" height="44" rx="10" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <text x="588" y="28" text-anchor="middle" fill="#E7EFEA">i64 Integer Money</text>
+
+    <rect x="728" y="0" width="220" height="44" rx="10" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <text x="838" y="28" text-anchor="middle" fill="#E7EFEA">WCAG 2.2 AA/AAA</text>
+  </g>
+
+  <text x="96" y="544" fill="#94A39D" font-family="'JetBrains Mono', monospace" font-size="18">ferqora.app · github.com/ferqora/ferqora · EN / VI Native</text>
+</svg>

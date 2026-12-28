@@ -5,6 +5,8 @@
 # =============================================================================
 FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS builder
 ARG SOURCE_DATE_EPOCH=1795651200
+ARG VITE_BASE_PATH=/admin/
+ARG VITE_STOREFRONT_URL=/
 WORKDIR /workspace
 
 COPY packages/sdk-ts ./packages/sdk-ts
@@ -13,7 +15,7 @@ COPY apps/admin ./apps/admin
 WORKDIR /workspace/apps/admin
 RUN npm ci --no-audit --no-fund && \
     npx --prefix /workspace/apps/admin tsc --project /workspace/packages/sdk-ts/tsconfig.json && \
-    VITE_BASE_PATH=/admin/ npm run build
+    VITE_BASE_PATH="${VITE_BASE_PATH}" VITE_STOREFRONT_URL="${VITE_STOREFRONT_URL}" npm run build
 
 FROM nginx:alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7 AS runtime
 ARG SOURCE_DATE_EPOCH=1795651200
@@ -23,13 +25,13 @@ RUN test -n "${APK_REPOSITORY_BASE}" || { echo "FAIL: explicit APK_REPOSITORY_BA
     --repositories-file /dev/null \
     --repository "${APK_REPOSITORY_BASE}/v3.24/main" \
     --repository "${APK_REPOSITORY_BASE}/v3.24/community" \
-    busybox=1.37.0-r32 \
-    busybox-binsh=1.37.0-r32 \
+    busybox=1.37.0-r35 \
+    busybox-binsh=1.37.0-r35 \
     libcrypto3=3.5.10-r0 \
     libexpat=2.11.0-r0 \
     libssl3=3.5.10-r0 \
     libxml2=2.13.9-r5 \
-    ssl_client=1.37.0-r32 \
+    ssl_client=1.37.0-r35 \
     zlib=1.4-r0 \
     zstd-libs=1.6.0-r1 && \
     apk info -vv | sort > /etc/ferqora-apk-manifest.txt && \

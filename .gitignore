@@ -7,8 +7,11 @@ node_modules/
 /packages/sdk-ts/dist/
 /packages/theme-sdk/dist/
 /packages/extension-sdk/dist/
+/packages/ui/dist/
 /apps/admin/dist/
 /apps/storefront/dist/
+/apps/web/dist/
+/apps/web/data/
 /dist-release/
 *.tsbuildinfo
 
@@ -19,6 +22,8 @@ node_modules/
 .env
 .env.*
 !.env.example
+.ferqora-dev-credentials.json
+apps/storefront/public/storefront-config.json
 *.pem
 *.key
 

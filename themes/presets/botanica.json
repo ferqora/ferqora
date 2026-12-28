@@ -1,0 +1,112 @@
+{
+  "theme_id": "ferqora-botanica",
+  "name": "Botanica — Organic & Craft",
+  "theme_version": "2.0.0",
+  "compatibility_version": "^1.0.0",
+  "locale": "en-US",
+  "is_default_preset": false,
+  "category": "Wellness, Coffee & Artisanal",
+  "description": "Soft sage-cream surfaces, deep forest moss accents, tactile pill controls, and warm organic storytelling.",
+  "config": {
+    "tokens": {
+      "colors": {
+        "bg_canvas": "#F4F5F0",
+        "bg_surface": "#FDFDFB",
+        "bg_surface_muted": "#EAECE3",
+        "border_subtle": "#DCE0D2",
+        "text_primary": "#1B2620",
+        "text_secondary": "#4B5A50",
+        "brand_primary": "#1E4D3B",
+        "brand_primary_hover": "#15382B",
+        "text_on_brand": "#FFFFFF",
+        "accent_warm": "#A04A2B"
+      },
+      "typography": {
+        "heading_font": "Georgia, Inter, -apple-system, sans-serif",
+        "body_font": "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
+        "mono_font": "JetBrains Mono, ui-monospace, monospace"
+      },
+      "radii": {
+        "card": "16px",
+        "button": "9999px",
+        "input": "12px"
+      }
+    },
+    "sections": {
+      "announcement_bar": {
+        "type": "announcement_bar",
+        "enabled": true,
+        "text": "Small-batch botanical goods & pour-over rituals · Free shipping over $120 · Code WELCOME15"
+      },
+      "hero": {
+        "type": "hero",
+        "eyebrow": "DAILY RITUALS · SMALL BATCH",
+        "heading": "Grounded essentials for calm mornings.",
+        "subheading": "Botanical apothecary care, hand-poured hinoki candles, and artisanal coffee ware made with traceable natural ingredients.",
+        "cta_label": "Explore Botanicals",
+        "cta_href": "/categories/botanical-wellness",
+        "secondary_cta_label": "Shop All Goods",
+        "secondary_cta_href": "/products",
+        "image_url": "/assets/demo/hero-botanica.webp"
+      },
+      "category_grid": {
+        "type": "category_grid",
+        "heading": "Ritual Collections",
+        "subheading": "Objects that bring warmth and tactile calm to every room."
+      },
+      "featured_products": {
+        "type": "featured_products",
+        "heading": "Fresh from the Studio",
+        "subheading": "Handcrafted in small batches for mindful daily use.",
+        "limit": 8
+      },
+      "editorial_banner": {
+        "type": "editorial_banner",
+        "eyebrow": "TRACEABLE & SUSTAINABLE",
+        "heading": "Pure botanical extracts, zero synthetic fillers.",
+        "body": "Our candles, washes, and ceramic vessels are crafted in partnership with independent family workshops using biodegradable packaging.",
+        "cta_label": "Shop Wellness Objects",
+        "cta_href": "/categories/botanical-wellness",
+        "image_url": "/assets/demo/editorial-studio.webp"
+      },
+      "rich_text": {
+        "type": "rich_text",
+        "heading": "Thoughtful fulfillment, honest pricing",
+        "body": "Carbon-conscious regional shipping for parcels and instant paperless delivery for our digital studio guides."
+      },
+      "footer_links": {
+        "type": "footer_links",
+        "tagline": "Small-batch botanical wellness, stoneware coffee rituals, and mindful objects.",
+        "copyright": "KOVA Botanica"
+      }
+    },
+    "layout": {
+      "preset": "botanica",
+      "header_sticky": true,
+      "header_style": "organic",
+      "hero_style": "framed",
+      "card_aspect": "4/5",
+      "grid_columns_desktop": 4
+    },
+    "navigation": {
+      "show_search": true
+    },
+    "components": {
+      "quick_add": true,
+      "free_shipping_threshold_minor": 12000
+    },
+    "assets": [
+      {
+        "asset_key": "hero",
+        "url": "/assets/demo/hero-botanica.webp",
+        "mime_type": "image/webp",
+        "alt_text": "Botanical wellness bottles, soy candle, and handmade ceramics"
+      }
+    ],
+    "responsive": {
+      "mobile_columns": 2,
+      "tablet_columns": 3,
+      "desktop_columns": 4
+    }
+  }
+}

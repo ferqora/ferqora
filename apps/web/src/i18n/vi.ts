@@ -1,0 +1,197 @@
+import type { WebDictionary } from './en';
+
+export const VI_DICT: WebDictionary = {
+  meta: {
+    siteTitle: 'FERQORA: Nền Tảng Thương Mại Mã Nguồn Mở Bằng Rust',
+    defaultDescription:
+      'Khởi chạy tinh gọn. Kiến tạo cho quy mô lớn. Xây bằng Rust. Nền tảng thương mại mã nguồn mở Apache-2.0 trên PostgreSQL 16, chuẩn tài chính số nguyên i64 và 0% phí doanh thu.',
+  },
+  nav: {
+    skipToContent: 'Chuyển tới nội dung chính',
+    platform: 'Nền tảng',
+    developers: 'Nhà phát triển',
+    solutions: 'Giải pháp',
+    demo: 'Xem Demo',
+    cloud: 'Cloud',
+    soon: 'Sắp ra mắt',
+    pricing: 'Bảng giá',
+    security: 'Bảo mật',
+    roadmap: 'Lộ trình',
+    github: 'GitHub',
+    deployCta: 'Triển khai Tự Host',
+    signInCloud: 'Cổng Cloud',
+    platformItems: {
+      featuresTitle: 'Mô-đun Thương mại',
+      featuresDesc: '20 domain crate bằng Rust cho danh mục, tồn kho đa kho, thanh toán, B2B và POS.',
+      archTitle: 'Kiến trúc Lõi Rust',
+      archDesc: 'Đồ thị phụ thuộc L0–L4, tiền tệ số nguyên i64, khóa tồn kho tất định & benchmark PG16.',
+      securityTitle: 'Trung tâm Bảo mật & Tin cậy',
+      securityDesc: '0 dòng unsafe, mã hóa AEAD FQMF2, ranh giới PCI SAQ A và diễn tập khôi phục DR.',
+    },
+    developerItems: {
+      ecosystemTitle: 'API, SDK, MCP & WASM',
+      ecosystemDesc: '383 OpenAPI 3.1 ops, GraphQL v2, SDK TypeScript, 14 công cụ MCP AI & WASM hooks.',
+      roadmapTitle: 'Lộ trình & Vòng đời LTS',
+      roadmapDesc: 'Lộ trình 5 giai đoạn chuẩn production và cam kết hỗ trợ API tối thiểu 12 tháng.',
+      selfHostTitle: 'Hướng dẫn Tự Host',
+      selfHostDesc: 'Docker Compose 1 lệnh, mirror Alpine bất biến và sao lưu mã hóa AEAD v2.',
+    },
+    solutionItems: {
+      vnSeaTitle: 'Thương mại Việt Nam & ĐNA',
+      vnSeaDesc: 'VND không số thập phân, VietQR/VNPay/MoMo/ZaloPay, GHN/GHTK, COD, NĐ 70 & Shopee/TikTok.',
+      enterpriseTitle: 'Doanh nghiệp B2B & Đa kênh',
+      enterpriseDesc: 'Tổ chức B2B, công nợ Net 15/30/60, báo giá, Combo, POS offline, SSO/SCIM & Peppol.',
+    },
+  },
+  common: {
+    comingSoon: 'Sắp ra mắt',
+    apacheOpenSource: 'Mã nguồn mở Apache-2.0',
+    selfHostedAvailable: 'Sẵn sàng Tự Host ngay',
+    copy: 'Sao chép',
+    copied: 'Đã chép',
+    viewOnGithub: 'Xem trên GitHub',
+    viewDemo: 'Xem Live Demo',
+    joinWaitlist: 'Đăng ký Cloud Waitlist',
+    exploreModules: 'Xem toàn bộ Mô-đun',
+    exploreArchitecture: 'Khám phá Kiến trúc',
+    exploreCloud: 'Xem trước FERQORA Cloud',
+    viewPricing: 'So sánh Gói dịch vụ',
+    zeroGmvFee: '0% Phí Doanh thu',
+    learnMore: 'Tìm hiểu thêm',
+  },
+  home: {
+    announcement: 'v2.0.0-preview.1 · Mã nguồn mở Apache-2.0 · FERQORA Cloud Sắp ra mắt',
+    heroTitle: 'Khởi chạy tinh gọn. Kiến tạo cho quy mô lớn.',
+    heroTitleAccent: 'Xây dựng bằng Rust.',
+    heroLead:
+      'Nền tảng thương mại mã nguồn mở chuẩn mực tài chính xây trên Rust và PostgreSQL 16. Tự triển khai trọn bộ ngay hôm nay với 0% phí giao dịch, tối ưu cho cả doanh nghiệp B2B toàn cầu và thị trường Việt Nam/Đông Nam Á.',
+    heroPrimaryCta: 'Triển khai Tự Host',
+    heroSecondaryCta: 'FERQORA Cloud (Sắp ra mắt)',
+    heroCaption: 'Bản Engineering Preview mã nguồn mở · Không gửi dữ liệu ngầm · MSRV 1.89.0',
+    proof: {
+      cratesLabel: 'Rust Workspace Crates',
+      cratesSub: '0 khối unsafe · Kiến trúc DAG L0–L4',
+      apiLabel: 'OpenAPI 3.1 Operations',
+      apiSub: '302 đường dẫn · Khớp 100% Axum & SDK',
+      latencyLabel: 'Độ trễ Đọc Catalog p95',
+      latencySub: '259.91 ms xác nhận đơn · 0 oversell',
+      licenseLabel: 'Giấy phép Mã nguồn mở',
+      licenseSub: '0% phí GMV · 33 migration PG16 hai chiều',
+    },
+    modulesEyebrow: 'LÕI THƯƠNG MẠI MÔ-ĐUN HÓA',
+    modulesTitle: 'Đầy đủ nền tảng thương mại trong một lõi Rust sạch.',
+    modulesLead:
+      'Không cắt giảm tính năng ở bản cộng đồng. Danh mục, combo hợp nhất, tồn kho đa kho, thanh toán xác thực máy chủ, Admin SPA và Storefront SSR đều đi kèm trọn bộ.',
+    modulesCta: 'Xem toàn bộ 16 lĩnh vực cốt lõi',
+    devEyebrow: 'THIẾT KẾ CHO NHÀ PHÁT TRIỂN',
+    devTitle: 'Hợp đồng kiểu chặt chẽ, công cụ AI MCP và WASM sandbox.',
+    devLead:
+      'Xây dựng cửa hàng, đồng bộ ERP hoặc vận hành bằng tác nhân AI trên nền REST OpenAPI 3.1 & GraphQL v2 tất định mà không lo xung đột plugin.',
+    devBullets: [
+      'Bộ SDK chính thức: @ferqora/sdk, @ferqora/ui, @ferqora/theme-sdk và @ferqora/extension-sdk',
+      '@ferqora/mcp-server gồm 14 công cụ AI (stdio JSON-RPC 2.0) tuân thủ nghiêm phân quyền RBAC',
+      'Máy ảo chính sách WASM thuần Rust giới hạn fuel: 0 unsafe, 0 thoát quyền WASI',
+      'Công cụ di trú dữ liệu từ hệ thống cũ (CSV/ERP) có đối soát tài chính (ferqora migrate-import)',
+    ],
+    devCta: 'Khám phá Hệ sinh thái Dev',
+    regionalEyebrow: 'DOANH NGHIỆP TOÀN CẦU × BẢN ĐỊA VIỆT NAM & ĐNA',
+    regionalTitle: 'Đạt chuẩn doanh nghiệp US/EU và giải quyết triệt để bài toán VN/SEA.',
+    regionalLead:
+      'Hầu hết nền tảng mã nguồn mở bỏ ngỏ thị trường Đông Nam Á. FERQORA tích hợp sẵn tiền tệ 0/2/3 số thập phân ISO 4217, thanh toán QR khu vực, vận hành COD và hóa đơn điện tử ngay từ lõi.',
+    globalCardTitle: 'Toàn cầu & Doanh nghiệp B2B (US / EU / UK)',
+    globalCardBullets: [
+      'Stripe PaymentIntents (3DS2/SCA) tuân thủ chặt chẽ ranh giới PCI DSS SAQ A',
+      'Tổ chức B2B, công nợ Net 15/30/60, bảng giá hợp đồng và quy trình Báo giá',
+      'Đăng nhập SSO OIDC/SAML với PKCE RFC 7636 và thu hồi phiên SCIM tức thời',
+      'Hóa đơn điện tử EU Peppol UBL 2.1, xóa dữ liệu GDPR & xuất SIEM FQMF2 NDJSON',
+    ],
+    vnSeaCardTitle: 'Bộ công cụ Việt Nam & Đông Nam Á',
+    vnSeaCardBullets: [
+      'Hạch toán VND 0 số thập phân + VietQR, SEA QR, VNPay, MoMo & ZaloPay',
+      'Kết nối trực tiếp GHN, GHTK, Viettel Post kèm in tem nhiệt K80/A5/A6',
+      'Đối soát COD theo lô, chấm điểm rủi ro bom hàng & thông báo Zalo ZNS',
+      'Hóa đơn điện tử Nghị định 70/2025 (MISA/Viettel/VNPT) & đồng bộ Shopee/TikTok/Lazada',
+    ],
+    selfHostEyebrow: 'TỰ TRIỂN KHAI TRONG VÀI PHÚT',
+    selfHostTitle: 'Làm chủ hạ tầng, cơ sở dữ liệu và biên lợi nhuận của bạn.',
+    selfHostLead:
+      'Chạy trọn bộ Rust API, Worker nền, PostgreSQL 16, Admin và Storefront SSR trên mọi VPS hoặc cụm Kubernetes, kèm mirror Alpine bất biến và sao lưu mã hóa AEAD.',
+    selfHostSteps: [
+      {
+        step: '01',
+        title: 'Clone mã nguồn & khởi chạy Quickstart',
+        detail: 'Khởi động PostgreSQL 16, Rust API, Worker, Admin và Storefront SSR bằng Docker Compose.',
+        cmd: 'git clone https://github.com/ferqora/ferqora.git && cd ferqora && docker compose -f docker-compose.quickstart.yml up -d',
+      },
+      {
+        step: '02',
+        title: 'Chạy migration tất định (v1..v32)',
+        detail: 'Áp dụng đầy đủ migration SQLx hai chiều và kiểm tra sức khỏe hệ thống qua lệnh doctor.',
+        cmd: 'cargo run --locked --bin ferqora -- migrate && cargo run --locked --bin ferqora -- doctor',
+      },
+      {
+        step: '03',
+        title: 'Khởi tạo Owner MFA & Trình hướng dẫn 6 bước',
+        detail: 'Tạo tài khoản chủ cửa hàng bảo vệ bằng Argon2id + TOTP MFA và sẵn sàng bán hàng dưới 25 phút.',
+        cmd: 'cargo run --locked --bin ferqora -- bootstrap-admin --store-slug flagship --store-name "Flagship" --email owner@example.com --full-name "Owner"',
+      },
+    ],
+    cloudEyebrow: 'FERQORA CLOUD · SẮP RA MẮT',
+    cloudTitle: 'Cloud Cell tách biệt từng cửa hàng: không khóa vendor, 0% phí GMV.',
+    cloudLead:
+      'Dịch vụ Cloud thương mại chưa mở bán trong khi hoàn tất các cổng pháp lý, DPA và kiểm định PCI QSA (M4.5). Đăng ký danh sách chờ để nhận quyền ưu tiên khi mở Private Beta.',
+    cloudPillars: [
+      {
+        title: 'Cloud Cell Cách ly Từng Khách hàng',
+        desc: 'PostgreSQL 16, khóa KMS và không gian R2 riêng biệt cho mỗi cửa hàng tại us-east, eu-central và ap-southeast.',
+      },
+      {
+        title: 'Bền bỉ khi Control Plane Gián đoạn',
+        desc: 'Cửa hàng vẫn tiếp nhận đơn hàng liên tục ngay cả khi hệ thống điều phối trung tâm bảo trì.',
+      },
+      {
+        title: 'Xuất Tự Host Chỉ Với 1 Lệnh',
+        desc: 'Tải trọn bộ bản sao có chữ ký SHA-256 bất cứ lúc nào bằng lệnh ferqora cloud exit-export.',
+      },
+    ],
+    compareEyebrow: 'MÔ HÌNH OPEN-CORE MINH BẠCH',
+    compareTitle: 'Tự host miễn phí trọn đời. Chỉ dùng Cloud khi cần vận hành tự động.',
+    compareLead:
+      'FERQORA không bao giờ khóa các tính năng thương mại cốt lõi phía sau gói trả phí. Bạn toàn quyền tự vận hành hôm nay hoặc chuyển sang Cloud khi dịch vụ ra mắt.',
+    finalTitle: 'Xây dựng hạ tầng thương mại vững chắc trên nền Rust.',
+    finalLead:
+      'Kiểm tra mã nguồn, chạy thử 32 migration PostgreSQL 16 hoặc đăng ký trước suất trải nghiệm FERQORA Cloud.',
+  },
+  waitlist: {
+    badge: 'TRẢI NGHIỆM SỚM CLOUD · SẮP RA MẮT',
+    heading: 'Đăng ký danh sách chờ FERQORA Cloud',
+    subheading:
+      'Dịch vụ Cloud quản trị đang hoàn thiện các cổng pháp lý và kiểm định độc lập (M4.5). Để lại email công việc để nhận thông báo sớm nhất khi mở Private Beta.',
+    emailLabel: 'Email công việc',
+    emailPlaceholder: 'founder@doanhnghiep.vn',
+    companyLabel: 'Tên cửa hàng / Doanh nghiệp',
+    companyPlaceholder: 'Atelier Commerce VN',
+    regionLabel: 'Vùng hạ tầng dự kiến',
+    tierLabel: 'Gói dịch vụ quan tâm',
+    submitBtn: 'Đăng ký Cloud Waitlist',
+    submittingBtn: 'Đang gửi...',
+    privacyNote:
+      'Chỉ sử dụng để thông báo khi mở FERQORA Cloud Private Beta. Không spam, không yêu cầu thẻ thanh toán.',
+    successCreated: 'Đã ghi nhận đăng ký. Bạn đã có mặt trong danh sách chờ FERQORA Cloud.',
+    successExisting: 'Email này đã được đăng ký trong danh sách chờ FERQORA Cloud trước đó.',
+    refPrefix: 'Mã tham chiếu:',
+    errorInvalidEmail: 'Vui lòng nhập địa chỉ email công việc hợp lệ.',
+    errorNetwork: 'Hiện không thể kết nối máy chủ waitlist. Vui lòng thử lại sau ít phút.',
+  },
+  footer: {
+    tagline:
+      'Nền tảng thương mại mã nguồn mở bằng Rust trên PostgreSQL 16. Chuẩn tài chính, tự host ngay hôm nay, sẵn sàng nâng cấp lên Cloud.',
+    productHeading: 'Nền tảng',
+    developersHeading: 'Nhà phát triển',
+    cloudHeading: 'Cloud & Tin cậy',
+    communityHeading: 'Cộng đồng',
+    copyright: 'FERQORA Open Commerce. Giấy phép Apache-2.0.',
+    previewDisclaimer:
+      'FERQORA Core đang phát hành dưới dạng Engineering Preview mã nguồn mở (v2.0.0-preview.1). Dịch vụ FERQORA Cloud sắp ra mắt.',
+  },
+};

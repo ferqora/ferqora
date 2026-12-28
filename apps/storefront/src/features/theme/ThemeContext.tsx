@@ -1,5 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { Category, FerqoraClient, ThemeConfiguration } from '@ferqora/sdk';
+import {
+  DEFAULT_HOME_LAYOUT_SECTIONS,
+  isThemePresetId,
+  type Category,
+  type FerqoraClient,
+  type ThemeConfiguration,
+  type ThemePresetId,
+} from '@ferqora/sdk';
 import {
   loadStorefrontConfig,
   readSyncStorefrontConfig,
@@ -8,6 +15,7 @@ import {
 import { createStorefrontClient } from '../../lib/sdk';
 import {
   applyThemeCssVariables,
+  resolvePresetTokens,
   resolveSafeTheme,
   SYSTEM_DEFAULT_THEME,
   type ResolvedThemeTokens,
@@ -18,18 +26,41 @@ interface CachedThemeEnvelope {
   readonly theme: ThemeConfiguration;
 }
 
+export interface StorefrontSectionBlock {
+  readonly id: string;
+  readonly type: string;
+  readonly enabled: boolean;
+}
+
 interface StorefrontContextValue {
   readonly config: StorefrontRuntimeConfig;
   readonly configReady: boolean;
   readonly client: FerqoraClient;
   readonly theme: ResolvedThemeTokens;
+  readonly homeSections: readonly StorefrontSectionBlock[];
   readonly categories: readonly Category[];
   readonly themeLoading: boolean;
   readonly themeFallbackUsed: boolean;
+  readonly previewPreset: ThemePresetId | null;
+  readonly setPreviewPreset: (preset: ThemePresetId | null) => void;
   readonly refreshTheme: () => Promise<void>;
 }
 
 const StorefrontContext = createContext<StorefrontContextValue | null>(null);
+
+function readInitialPreviewPreset(): ThemePresetId | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('preview_theme');
+    if (isThemePresetId(raw)) {
+      return raw;
+    }
+  } catch {
+    // Ignore malformed search strings
+  }
+  return null;
+}
 
 function themeCacheKey(config: StorefrontRuntimeConfig): string {
   const prefix = config.publishableKey.slice(0, 12) || 'anon';
@@ -73,13 +104,36 @@ export function StorefrontProvider({
   const [configReady, setConfigReady] = useState<boolean>(
     () => Boolean(initialConfig || clientOverride || readSyncStorefrontConfig().publishableKey)
   );
-  const [theme, setTheme] = useState<ResolvedThemeTokens>(() => ({
+  const [serverTheme, setServerTheme] = useState<ResolvedThemeTokens>(() => ({
     ...SYSTEM_DEFAULT_THEME,
     brandName: (initialConfig ?? readSyncStorefrontConfig()).storeName,
   }));
+  const [previewPreset, setPreviewPresetState] = useState<ThemePresetId | null>(() =>
+    readInitialPreviewPreset()
+  );
+  const [homeSections, setHomeSections] = useState<readonly StorefrontSectionBlock[]>(
+    DEFAULT_HOME_LAYOUT_SECTIONS
+  );
   const [categories, setCategories] = useState<readonly Category[]>([]);
   const [themeLoading, setThemeLoading] = useState<boolean>(true);
   const [themeFallbackUsed, setThemeFallbackUsed] = useState<boolean>(false);
+
+  const setPreviewPreset = useCallback((next: ThemePresetId | null) => {
+    setPreviewPresetState(next);
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        if (next) {
+          url.searchParams.set('preview_theme', next);
+        } else {
+          url.searchParams.delete('preview_theme');
+        }
+        window.history.replaceState({}, '', url.toString());
+      } catch {
+        // Ignore history mutation errors in sandboxed frames
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (initialConfig || clientOverride) {
@@ -106,8 +160,7 @@ export function StorefrontProvider({
     if (!configReady) return;
     if (!clientOverride && !config.publishableKey) {
       const fallback = resolveSafeTheme(null, config.storeName);
-      setTheme(fallback);
-      applyThemeCssVariables(fallback);
+      setServerTheme(fallback);
       setThemeFallbackUsed(true);
       setThemeLoading(false);
       return;
@@ -116,25 +169,29 @@ export function StorefrontProvider({
     setThemeLoading(true);
     const cached = readCachedTheme(config);
     try {
-      const [themeResult, catResult] = await Promise.allSettled([
+      const layoutPromise =
+        typeof client.getStorefrontThemeLayout === 'function'
+          ? client.getStorefrontThemeLayout('home')
+          : Promise.reject(new Error('no layout endpoint'));
+
+      const [themeResult, catResult, layoutResult] = await Promise.allSettled([
         client.storefrontGetActiveThemeWithCache({
           locale: config.defaultLocale,
           ifNoneMatch: cached?.etag,
         }),
         client.listCategories({ limit: 50 }),
+        layoutPromise,
       ]);
 
       if (themeResult.status === 'fulfilled') {
         const res = themeResult.value;
         if (res.notModified && cached) {
           const resolved = resolveSafeTheme(cached.theme, config.storeName);
-          setTheme(resolved);
-          applyThemeCssVariables(resolved);
+          setServerTheme(resolved);
           setThemeFallbackUsed(resolved.isSystemDefault);
         } else if (!res.notModified) {
           const resolved = resolveSafeTheme(res.theme, config.storeName);
-          setTheme(resolved);
-          applyThemeCssVariables(resolved);
+          setServerTheme(resolved);
           setThemeFallbackUsed(resolved.isSystemDefault);
           if (res.etag) {
             writeCachedTheme(config, { etag: res.etag, theme: res.theme });
@@ -142,13 +199,29 @@ export function StorefrontProvider({
         }
       } else {
         const fallback = resolveSafeTheme(cached?.theme ?? null, config.storeName);
-        setTheme(fallback);
-        applyThemeCssVariables(fallback);
+        setServerTheme(fallback);
         setThemeFallbackUsed(true);
       }
 
       if (catResult.status === 'fulfilled') {
         setCategories(catResult.value.items);
+      }
+
+      if (
+        layoutResult.status === 'fulfilled' &&
+        Array.isArray(layoutResult.value.sections) &&
+        layoutResult.value.sections.length > 0
+      ) {
+        const normalized = layoutResult.value.sections
+          .map((sec, idx) => ({
+            id: typeof sec.id === 'string' ? sec.id : `sec-${idx}`,
+            type: typeof sec.type === 'string' ? sec.type : 'rich_text',
+            enabled: typeof sec.enabled === 'boolean' ? sec.enabled : true,
+          }))
+          .filter((s) => s.enabled);
+        if (normalized.length > 0) {
+          setHomeSections(normalized);
+        }
       }
     } finally {
       setThemeLoading(false);
@@ -159,22 +232,42 @@ export function StorefrontProvider({
     void refreshTheme();
   }, [refreshTheme]);
 
+  const effectiveTheme = useMemo<ResolvedThemeTokens>(() => {
+    if (!previewPreset) return serverTheme;
+    return resolvePresetTokens(previewPreset, serverTheme.brandName || config.storeName);
+  }, [config.storeName, previewPreset, serverTheme]);
+
   useEffect(() => {
-    applyThemeCssVariables(theme);
-  }, [theme]);
+    applyThemeCssVariables(effectiveTheme);
+  }, [effectiveTheme]);
 
   const value = useMemo<StorefrontContextValue>(
     () => ({
       config,
       configReady,
       client,
-      theme,
+      theme: effectiveTheme,
+      homeSections,
       categories,
       themeLoading,
       themeFallbackUsed,
+      previewPreset,
+      setPreviewPreset,
       refreshTheme,
     }),
-    [config, configReady, client, theme, categories, themeLoading, themeFallbackUsed, refreshTheme]
+    [
+      config,
+      configReady,
+      client,
+      effectiveTheme,
+      homeSections,
+      categories,
+      themeLoading,
+      themeFallbackUsed,
+      previewPreset,
+      setPreviewPreset,
+      refreshTheme,
+    ]
   );
 
   return <StorefrontContext.Provider value={value}>{children}</StorefrontContext.Provider>;

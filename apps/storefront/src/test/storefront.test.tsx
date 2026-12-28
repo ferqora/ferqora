@@ -630,9 +630,9 @@ describe('Storefront UI Journeys (PDP, Digital Cart, Checkout, Guest Lookup)', (
       </MemoryRouter>
     );
 
-    const countryInput = await screen.findByLabelText(/Country \/ Territory/i);
-    await user.clear(countryInput);
-    await user.type(countryInput, 'HK');
+    const countrySelect = (await screen.findByLabelText(/Country \/ Territory/i)) as HTMLSelectElement;
+    expect(countrySelect.options.length).toBeGreaterThanOrEqual(249);
+    await user.selectOptions(countrySelect, 'HK');
 
     // Currency MUST remain USD — never silently converted to HKD
     expect(screen.getByTestId('currency-lock-notice')).toHaveTextContent('USD');

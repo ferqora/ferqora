@@ -1398,7 +1398,9 @@ impl PgCatalogRepository {
         if let Some(term) = search.as_deref() {
             qb.push(" AND (p.title ILIKE '%' || ");
             qb.push_bind(term.to_string());
-            qb.push(" || '%' ESCAPE '\\' OR p.handle ILIKE '%' || ");
+            qb.push(" || '%' ESCAPE '\\' OR ferqora_vn_fold(p.title) LIKE '%' || ferqora_vn_fold(");
+            qb.push_bind(term.to_string());
+            qb.push(") || '%' ESCAPE '\\' OR p.handle ILIKE '%' || ");
             qb.push_bind(term.to_string());
             qb.push(
                 " || '%' ESCAPE '\\' OR EXISTS (SELECT 1 FROM product_variants sv WHERE sv.store_id = p.store_id AND sv.product_id = p.id AND sv.active = true AND sv.sku ILIKE '%' || ",

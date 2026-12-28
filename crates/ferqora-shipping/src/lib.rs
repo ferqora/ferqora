@@ -5,6 +5,9 @@
 //! - Tables: `shipping_zones`, `shipping_methods`, `shipping_rates`
 //! - Allowed internal crate dependencies: `L0`, `ferqora-store`, `ferqora-catalog`
 
+pub mod carriers;
+pub use carriers::*;
+
 use std::str::FromStr;
 
 use chrono::{DateTime, Utc};

@@ -3,6 +3,7 @@
   "version": "1.0.0-phase3",
   "description": "Typed TypeScript SDK and OpenAPI 3.1 contract client for FERQORA Commerce API v1",
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {

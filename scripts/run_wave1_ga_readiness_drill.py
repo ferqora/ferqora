@@ -4,8 +4,8 @@ FERQORA Wave 1 Clean-Room Community GA Readiness Drill (M1.4).
 
 Exercises end-to-end against live PostgreSQL 16 + release binaries (`ferqora`,
 `ferqora-api`, `ferqora-worker`) in an isolated disposable database:
-1. Full schema migration `v1..v19`, deterministic rollback `0019.down.sql` -> `v18`,
-   and re-upgrade back to `v19`.
+1. Full schema migration `v1..v32`, deterministic rollback `0032.down.sql` -> `v31`,
+   and re-upgrade back to `v32`.
 2. Storefront/admin bootstrap (`bootstrap-admin --create-publishable-key`) + `ferqora doctor --json`
    verifying `overall == PASS` and `queue.email_deliveries == PASS`.
 3. Guided merchant onboarding progression to `6/6` (`completed_steps == 6`, `is_complete == true`).
@@ -293,15 +293,15 @@ def main() -> None:
             }
         )
 
-        # 1. Migration roundtrip v28 -> v27 (.down.sql) -> v28
-        print("[2/6] Verifying clean PG16 schema v1..v28 -> 0028.down -> v28 roundtrip...")
+        # 1. Migration roundtrip v32 -> v31 (.down.sql) -> v32
+        print("[2/6] Verifying clean PG16 schema v1..v32 -> 0032.down -> v32 roundtrip...")
         mig1 = json.loads(subprocess.check_output([str(cli_bin), "migrate", "--json"], env=env, text=True))
-        assert mig1["current_schema_version"] == 28, mig1
-        pg_exec_file(drill_url, ROOT / "db/migrations/0028_wave3_enterprise_sso_scim_einvoicing_siem.down.sql")
+        assert mig1["current_schema_version"] == 32, mig1
+        pg_exec_file(drill_url, ROOT / "db/migrations/0032_production_indexes_and_oidc_pkce.down.sql")
         ver_after_down = int(pg_exec_sql(drill_url, "SELECT COALESCE(MAX(version), 0) FROM schema_version;"))
-        assert ver_after_down == 27, f"Expected v27 after 0028 down, got {ver_after_down}"
+        assert ver_after_down == 31, f"Expected v31 after 0032 down, got {ver_after_down}"
         mig2 = json.loads(subprocess.check_output([str(cli_bin), "migrate", "--json"], env=env, text=True))
-        assert mig2["current_schema_version"] == 28, mig2
+        assert mig2["current_schema_version"] == 32, mig2
 
         # 2. Bootstrap + ferqora doctor
         print("[3/6] Running bootstrap-admin & ferqora doctor v19 diagnostics...")

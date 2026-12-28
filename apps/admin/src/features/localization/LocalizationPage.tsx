@@ -229,6 +229,16 @@ export const LocalizationPage: React.FC = () => {
   const handleExport = async () => {
     try {
       const bundle = await client.adminExportCatalogTranslations();
+      const json = JSON.stringify(bundle, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ferqora-translations-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
       pushToast(`Exported ${bundle.count} catalog translation records.`, 'success');
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Export failed', 'danger');

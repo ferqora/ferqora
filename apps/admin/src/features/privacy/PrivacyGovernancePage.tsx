@@ -146,6 +146,16 @@ export const PrivacyGovernancePage: React.FC = () => {
         { format: 'json', ttl_seconds: 86400 },
         stepUp ? 'true' : ''
       );
+      const receiptJson = JSON.stringify(res, null, 2);
+      const blob = new Blob([receiptJson], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ferqora-dsar-export-${res.artifact.id.slice(0, 8)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
       pushToast(
         `Encrypted export ${res.artifact.id.slice(0, 8)} ready (${res.artifact.byte_size} bytes).`,
         'success'
@@ -396,7 +406,7 @@ export const PrivacyGovernancePage: React.FC = () => {
       </section>
 
       {/* Legal Holds & Cross-Border Residency Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 16 }}>
         <section className="card stack-md" aria-label="Legal holds">
           <div className="row" style={{ gap: 8 }}>
             <Lock size={18} aria-hidden="true" />

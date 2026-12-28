@@ -36,7 +36,7 @@ export const StoreSettingsPage: React.FC = () => {
       const s = await client.adminGetStore();
       setStore(s);
       setName(s.name);
-      setLegalName('');
+      setLegalName((s as StoreAdminView & { readonly legal_name?: string | null }).legal_name ?? '');
       setCurrency(s.default_currency);
       setLocale(s.default_locale);
       setTimezone(s.timezone);

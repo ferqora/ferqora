@@ -1,0 +1,42 @@
+{
+  "name": "@ferqora/web",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "FERQORA Open-Source & Cloud-Ready Marketing Website — Production Bilingual (EN/VI) SSG + Real Waitlist Server",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node ./scripts/prerender.mjs",
+    "start": "node ./server.mjs",
+    "preview": "vite preview --host 127.0.0.1 --port 4175",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run && node --test ./test/repo-metrics-parity.test.mjs ./test/server.test.mjs"
+  },
+  "dependencies": {
+    "@ferqora/ui": "file:../../packages/ui",
+    "@fontsource-variable/inter": "^5.2.6",
+    "@fontsource-variable/jetbrains-mono": "^5.2.6",
+    "@fontsource-variable/plus-jakarta-sans": "^5.2.6",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-router-dom": "^7.18.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.26.0",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.14",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "eslint": "^9.26.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "jsdom": "^26.1.0",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.3"
+  }
+}

@@ -2159,7 +2159,10 @@ async fn p4_02_crypto_fqmf1_to_fqmf2_pbkdf2_v3_mfa_enrollment_and_v10_migration(
         .unwrap();
     assert_eq!(
         applied_v10,
-        vec![10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
+        vec![
+            10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+            32
+        ]
     );
     assert_eq!(
         MigrationRunner::current_version(&v9_pool).await.unwrap(),

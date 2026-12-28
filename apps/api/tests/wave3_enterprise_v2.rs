@@ -568,7 +568,7 @@ async fn wave3_m3_1_to_m3_6_enterprise_gates_on_pg16() {
     }
 
     // =========================================================================
-    // M3.5: 10,000-Order Shopify Parity Import + Idempotent Re-run
+    // M3.5: 10,000-Order Legacy CSV Parity Import + Idempotent Re-run
     // =========================================================================
     let _ = channel_id;
     let mut csv = String::from("external_id,customer_email,currency,subtotal_minor,tax_minor,shipping_minor,discount_minor\n");
@@ -581,7 +581,7 @@ async fn wave3_m3_1_to_m3_6_enterprise_gates_on_pg16() {
         scope,
         None,
         RequestId::new(),
-        SourcePlatform::Shopify,
+        SourcePlatform::StandardCsv,
         &csv,
     )
     .await
@@ -596,7 +596,7 @@ async fn wave3_m3_1_to_m3_6_enterprise_gates_on_pg16() {
         scope,
         None,
         RequestId::new(),
-        SourcePlatform::Shopify,
+        SourcePlatform::StandardCsv,
         &csv,
     )
     .await

@@ -9,7 +9,7 @@
 
 ## 1. Vision and Positioning
 
-**FERQORA:** *Simple like Shopify. Powerful like Magento. Built with Rust. Open by default.*
+**FERQORA:** *Effortless to launch. Engineered for scale. Built with Rust. Open by default.*
 
 FERQORA is an independently implemented, self-hostable, multi-channel e-commerce platform built on a memory-safe, financially rigorous Rust commerce core (`Axum`, `Tokio`, `SQLx`, `PostgreSQL 16+`). It ships out of the box with an operational React Merchant Admin, a production-ready Next.js Starter Storefront, an idempotent Checkout & Inventory Reservation Engine, scoped Webhook/App Extensions, and automated Backup/Restore tooling.
 
@@ -17,7 +17,7 @@ FERQORA is an independently implemented, self-hostable, multi-channel e-commerce
 1. **Self-Hosted Open-Source First:** Complete, production-ready self-hosted Community edition (`V1`) with zero mandatory cloud dependency, zero feature-flag phone-home, and zero artificial transaction limits before building Ferqora Cloud (`Phase 7`).
 2. **Modular Monolith First:** Single deployable Rust API binary + single Rust background worker binary backed by PostgreSQL 16+.
 3. **Financial Correctness Over Raw Benchmarks:** Every monetary calculation uses integer minor units (`i64`), immutable placement snapshots, deterministic row locking, and database-enforced invariants.
-4. **Zero Magento Code Porting:** Clean-room Rust implementation.
+4. **Zero Legacy Code Porting:** Clean-room Rust implementation.
 
 ---
 
@@ -110,7 +110,7 @@ To satisfy Milestone 0B exit criteria (*"BLOCK if V1 features or jurisdiction un
 |---|---|---|
 | **P0 (Mandatory)** | **V1.0 (Community GA)** | Installer/Onboarding; Staff Auth + TOTP MFA + RBAC; Stores & Channels (single storefront default, multi-store schema ready); Catalog (Products, Variants, Options, Categories, Custom Attributes, Media); Pricing (Minor-unit Prices, Price Lists, Tax-inclusive/exclusive); Inventory (Multi-location schema, Balances, Reservations, Movements Ledger); Cart; Server-Authoritative Checkout; Payment Abstraction + Stripe Adapter + Manual Adapter; Orders (Immutable Snapshots, Orthogonal States); Shipping (Zones, Weight/Subtotal/Flat Rates); Tax (Zone/Class Rules + Frozen Snapshots); Customers (Auth, Addresses, Consent/Erasure); Promotions (Coupons & Atomic Redemption Limits); Fulfillment (Partial/Full, Tracking); Refunds & Basic Returns; React Admin UI; Next.js Starter Storefront; REST OpenAPI 3.1 + TypeScript SDK; Out-of-process Webhooks & Scoped Apps; Audit Log; Backup/Restore CLI & Runbook. |
 | **P1 (Next)** | **V1.1** | Drag-and-drop Visual Theme Section Editor with draft preview; Multi-location intelligent inventory routing & split shipments; CSV/JSON Bulk Import/Export with async job progress; Advanced Cohort/Funnel Analytics; Gift Cards & Store Credit ledger; Additional Payment & Tax Adapters (Adyen, PayPal, VNPay, Stripe Tax). |
-| **P2 (Advanced)** | **V2.0** | Configurable/Bundle/Grouped composite products; Tiered & Customer-Group Contract Pricing; B2B Organizations, Approval Workflows & Quotes; POS Channel Connector; High-fidelity Magento 2 & Shopify Migration ETL with financial reconciliation; Audited WASM Sync Policy Hooks; Optional GraphQL Storefront Read API. |
+| **P2 (Advanced)** | **V2.0** | Configurable/Bundle/Grouped composite products; Tiered & Customer-Group Contract Pricing; B2B Organizations, Approval Workflows & Quotes; POS Channel Connector; High-fidelity Legacy CSV & ERP Migration ETL with financial reconciliation; Audited WASM Sync Policy Hooks; Optional GraphQL Storefront Read API. |
 | **Cloud** | **Phase 7 (Post-1.0)** | Per-tenant isolated deployment & DB provisioning control plane; Automated custom domain TLS; Fleet backup/upgrade orchestration; Ferqora Cloud subscription billing (strictly isolated from merchant checkout funds); Delegated time-bound support access with merchant approval. |
 
 ---

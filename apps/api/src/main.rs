@@ -35,6 +35,8 @@ async fn wait_for_shutdown_signal() {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    ferqora_observability::init_structured_json_logging("ferqora-api");
+
     let args: Vec<String> = env::args().collect();
     if args.get(1).map(String::as_str) == Some("bootstrap-admin") {
         return run_bootstrap_admin_cli(&args[2..]).await;

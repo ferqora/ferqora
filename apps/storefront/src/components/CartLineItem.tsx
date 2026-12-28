@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Trash2 } from 'lucide-react';
 import type { CartLine } from '@ferqora/sdk';
 import { formatMoney } from '../lib/money';
+import { useI18n } from '../features/i18n/I18nContext';
 import { QuantitySelector } from './QuantitySelector';
 
 export function CartLineItem({
@@ -20,13 +21,14 @@ export function CartLineItem({
   readonly onRemove: (lineId: string) => void;
   readonly onNavigate?: () => void;
 }): React.JSX.Element {
+  const { localizePath } = useI18n();
   return (
     <div className="sf-cart-line" data-testid={`cart-line-${line.sku}`}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, flex: 1 }}>
         <div>
           {line.product_handle ? (
             <Link
-              to={`/products/${encodeURIComponent(line.product_handle)}`}
+              to={localizePath(`/products/${encodeURIComponent(line.product_handle)}`)}
               onClick={onNavigate}
               style={{ fontWeight: 700, fontSize: 15 }}
             >

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pause, Play, Plus } from 'lucide-react';
+import { Megaphone, Pause, Play, Plus } from 'lucide-react';
+import type { PromotionCampaignView } from '@ferqora/sdk';
 import { useAuth } from '../auth/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import { createIdempotencyKey, extractApiError, type FormattedApiError } from '../../lib/sdk';
@@ -46,10 +47,18 @@ export const PromotionsPage: React.FC = () => {
   const { pushToast } = useToast();
   const currency = user?.store_currency ?? 'USD';
 
+  const [tab, setTab] = useState<'promotions' | 'campaigns'>('promotions');
   const [items, setItems] = useState<readonly PromotionRow[]>([]);
+  const [campaigns, setCampaigns] = useState<readonly PromotionCampaignView[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<FormattedApiError | null>(null);
   const [open, setOpen] = useState(false);
+
+  // Campaign form state
+  const [campCode, setCampCode] = useState('');
+  const [campName, setCampName] = useState('');
+  const [campBudgetType, setCampBudgetType] = useState<'spend' | 'usage'>('spend');
+  const [campBudgetLimit, setCampBudgetLimit] = useState('5000.00');
 
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -65,9 +74,15 @@ export const PromotionsPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await client.adminListPromotions({ limit: 50 });
+      const [res, campRes] = await Promise.all([
+        client.adminListPromotions({ limit: 50 }),
+        typeof client.adminListCampaigns === 'function'
+          ? client.adminListCampaigns().catch(() => ({ items: [] as PromotionCampaignView[] }))
+          : Promise.resolve({ items: [] as PromotionCampaignView[] }),
+      ]);
       const rawItems = (res.items as (PromotionAdminWrapper | PromotionRow)[] | undefined) ?? [];
       setItems(rawItems.map(unwrapPromotion));
+      setCampaigns(campRes.items ?? []);
     } catch (err) {
       setError(extractApiError(err));
     } finally {
@@ -141,6 +156,31 @@ export const PromotionsPage: React.FC = () => {
     }
   };
 
+  const onCreateCampaign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!campCode.trim() || !campName.trim()) return;
+    setError(null);
+    try {
+      const limitMinor =
+        campBudgetType === 'spend'
+          ? parseMoneyToMinor(campBudgetLimit, currency) ?? 0
+          : Math.max(0, Number.parseInt(campBudgetLimit || '0', 10) || 0);
+      await client.adminCreateCampaign({
+        code: campCode.trim().toUpperCase(),
+        name: campName.trim(),
+        budget_type: campBudgetType,
+        budget_currency: campBudgetType === 'spend' ? currency : undefined,
+        budget_limit_minor: limitMinor,
+      });
+      setCampCode('');
+      setCampName('');
+      pushToast('Promotion campaign created.', 'success');
+      await load();
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
   const formatBenefit = (p: PromotionRow): string => {
     if (p.discount_type === 'percentage_bps') {
       return `${(p.discount_value / 100).toFixed(2).replace(/\.00$/, '')}% off`;
@@ -166,7 +206,30 @@ export const PromotionsPage: React.FC = () => {
 
       <ErrorBanner error={error} onRetry={() => void load()} />
 
-      <div className="card">
+      <div className="tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'promotions'}
+          className={`tab ${tab === 'promotions' ? 'active' : ''}`}
+          onClick={() => setTab('promotions')}
+        >
+          Promotions &amp; Coupons ({items.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'campaigns'}
+          className={`tab ${tab === 'campaigns' ? 'active' : ''}`}
+          onClick={() => setTab('campaigns')}
+        >
+          <Megaphone size={14} aria-hidden="true" />
+          Campaigns &amp; Budgets ({campaigns.length})
+        </button>
+      </div>
+
+      {tab === 'promotions' && (
+        <div className="card">
         {loading ? (
           <LoadingSkeleton rows={4} />
         ) : (
@@ -227,6 +290,108 @@ export const PromotionsPage: React.FC = () => {
           />
         )}
       </div>
+      )}
+
+      {tab === 'campaigns' && (
+        <div className="stack-md">
+          <form className="card stack-sm" onSubmit={onCreateCampaign}>
+            <h2 className="card-title">Create Promotion Campaign with Budget Guardrail</h2>
+            <div className="grid-2">
+              <label className="field">
+                <span className="field-label">Campaign Code</span>
+                <input
+                  className="input mono"
+                  value={campCode}
+                  onChange={(e) => setCampCode(e.target.value)}
+                  placeholder="BLACKFRIDAY2026"
+                  required
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Campaign Name</span>
+                <input
+                  className="input"
+                  value={campName}
+                  onChange={(e) => setCampName(e.target.value)}
+                  placeholder="Black Friday Global Sale"
+                  required
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Budget Type</span>
+                <select
+                  className="select"
+                  value={campBudgetType}
+                  onChange={(e) => setCampBudgetType(e.target.value as 'spend' | 'usage')}
+                >
+                  <option value="spend">Spend Budget ({currency})</option>
+                  <option value="usage">Usage Count Cap</option>
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label">
+                  {campBudgetType === 'spend' ? `Budget Limit (${currency})` : 'Max Redemptions'}
+                </span>
+                <input
+                  className="input mono"
+                  value={campBudgetLimit}
+                  onChange={(e) => setCampBudgetLimit(e.target.value)}
+                  required
+                />
+              </label>
+            </div>
+            <div>
+              <button type="submit" className="btn btn-primary btn-sm">
+                <Plus size={14} aria-hidden="true" />
+                Create Campaign
+              </button>
+            </div>
+          </form>
+
+          <div className="card">
+            <ResponsiveTable
+              rows={campaigns}
+              rowKey={(c) => c.id}
+              emptyTitle="No promotion campaigns yet"
+              emptyDescription="Group coupons under spend-capped or usage-capped campaigns."
+              columns={[
+                {
+                  key: 'code',
+                  header: 'Campaign',
+                  render: (c) => (
+                    <div>
+                      <strong className="mono">{c.code}</strong>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{c.name}</div>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'type',
+                  header: 'Budget Type',
+                  render: (c) => <Badge variant="neutral">{c.budget_type}</Badge>,
+                },
+                {
+                  key: 'used',
+                  header: 'Used / Limit',
+                  align: 'right',
+                  render: (c) => (
+                    <span className="num">
+                      {c.budget_type === 'spend'
+                        ? `${formatMoney(c.budget_used_minor, c.budget_currency ?? currency)} / ${formatMoney(c.budget_limit_minor, c.budget_currency ?? currency)}`
+                        : `${c.budget_used_minor} / ${c.budget_limit_minor}`}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'status',
+                  header: 'Status',
+                  render: (c) => <StatusBadge status={c.active ? 'active' : 'paused'} />,
+                },
+              ]}
+            />
+          </div>
+        </div>
+      )}
 
       <Modal open={open} title="Create Promotion / Coupon" onClose={() => setOpen(false)}>
         <form className="stack-md" onSubmit={onCreate}>

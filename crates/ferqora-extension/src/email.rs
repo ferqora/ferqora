@@ -684,9 +684,22 @@ impl ProductionEmailTransportRouter {
                 message: "Resend API credential is required".to_string(),
             })?;
 
+        let mut pinned_client: Option<reqwest::Client> = None;
         if let Some(host_str) = url.host_str() {
             let port = url.port_or_known_default().unwrap_or(443);
-            let _ = resolve_smtp_target(host_str, port, self.is_production_like).await?;
+            let resolved_addr =
+                resolve_smtp_target(host_str, port, self.is_production_like).await?;
+            // Pin the exact SSRF-verified SocketAddr to eliminate DNS rebinding TOCTOU
+            let built = reqwest::Client::builder()
+                .timeout(StdDuration::from_millis(DEFAULT_EMAIL_TIMEOUT_MS))
+                .redirect(reqwest::redirect::Policy::none())
+                .resolve(host_str, resolved_addr)
+                .build()
+                .map_err(|err| DomainError::Validation {
+                    code: "EMAIL_HTTP_CLIENT_INIT_FAILED",
+                    message: format!("Failed to initialize pinned HTTPS client: {err}"),
+                })?;
+            pinned_client = Some(built);
         }
 
         let mut payload = serde_json::json!({
@@ -700,8 +713,8 @@ impl ProductionEmailTransportRouter {
             payload["reply_to"] = serde_json::Value::String(reply_to.clone());
         }
 
-        let resp = self
-            .http_client
+        let client_ref = pinned_client.as_ref().unwrap_or(&self.http_client);
+        let resp = client_ref
             .post(url)
             .bearer_auth(api_key)
             .json(&payload)

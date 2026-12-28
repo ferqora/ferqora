@@ -1,4 +1,4 @@
-//! Wave 3 M3.5: High-Volume Shopify & Magento 2 Order/Catalog Migration Engine (`ferqora-migrator`).
+//! Wave 3 M3.5: High-Volume Legacy CSV & ERP Order/Catalog Migration Engine (`ferqora-migrator`).
 //!
 //! Zero-float integer minor-unit financial reconciliation + idempotent chunked `UNNEST` batches.
 
@@ -14,16 +14,16 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourcePlatform {
-    Shopify,
-    Magento2,
+    StandardCsv,
+    LegacyErp,
 }
 
 impl SourcePlatform {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Shopify => "shopify",
-            Self::Magento2 => "magento2",
+            Self::StandardCsv => "standard_csv",
+            Self::LegacyErp => "legacy_erp",
         }
     }
 }
@@ -33,11 +33,11 @@ impl FromStr for SourcePlatform {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "shopify" => Ok(Self::Shopify),
-            "magento2" => Ok(Self::Magento2),
+            "standard_csv" => Ok(Self::StandardCsv),
+            "legacy_erp" => Ok(Self::LegacyErp),
             other => Err(DomainError::Validation {
                 code: "UNSUPPORTED_MIGRATION_PLATFORM",
-                message: format!("Expected shopify or magento2, got '{other}'"),
+                message: format!("Expected standard_csv or legacy_erp, got '{other}'"),
             }),
         }
     }
@@ -71,14 +71,14 @@ pub fn parse_legacy_orders_csv(
     csv_payload: &str,
 ) -> Result<(Vec<ParsedLegacyOrder>, i64), DomainError> {
     let prefix = match platform {
-        SourcePlatform::Shopify => "SHP",
-        SourcePlatform::Magento2 => "MG2",
+        SourcePlatform::StandardCsv => "CSV",
+        SourcePlatform::LegacyErp => "ERP",
     };
     let mut parsed = Vec::new();
     let mut expected_sum = 0_i64;
 
     for (idx, raw) in csv_payload.lines().enumerate() {
-        let line = raw.trim();
+        let line = raw.trim().trim_start_matches('\u{feff}');
         if line.is_empty() {
             continue;
         }
@@ -163,6 +163,7 @@ pub async fn import_legacy_orders_idempotent(
     .fetch_one(pool)
     .await?;
 
+    let mut tx = pool.begin().await?;
     let mut total_inserted = 0_u64;
     const CHUNK: usize = 2000;
     for chunk in orders.chunks(CHUNK) {
@@ -208,22 +209,24 @@ pub async fn import_legacy_orders_idempotent(
         .bind(&ships)
         .bind(&taxes)
         .bind(&totals)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
         total_inserted += res.rows_affected();
     }
 
-    let prefix_like = match platform {
-        SourcePlatform::Shopify => "SHP-%",
-        SourcePlatform::Magento2 => "MG2-%",
+    let batch_order_numbers: Vec<String> = orders.iter().map(|o| o.order_number.clone()).collect();
+    let (reconciled_db_total_minor,): (i64,) = if batch_order_numbers.is_empty() {
+        (0,)
+    } else {
+        sqlx::query_as(
+            "SELECT COALESCE(SUM(total_minor), 0)::bigint FROM orders WHERE store_id = $1 AND order_number = ANY($2)",
+        )
+        .bind(store_uuid)
+        .bind(&batch_order_numbers)
+        .fetch_one(&mut *tx)
+        .await?
     };
-    let (reconciled_db_total_minor,): (i64,) = sqlx::query_as(
-        "SELECT COALESCE(SUM(total_minor), 0)::bigint FROM orders WHERE store_id = $1 AND order_number LIKE $2",
-    )
-    .bind(store_uuid)
-    .bind(prefix_like)
-    .fetch_one(pool)
-    .await?;
+    tx.commit().await?;
 
     let skipped = orders
         .len()

@@ -13,12 +13,14 @@ use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
 use ferqora_extension::{
     EmailDeliveryEngine, EmailDispatchMetrics, OutboxEventRecord, OutboxFailureDisposition,
     PgBulkJobRepository, PgEmailNotificationRepository, PgOutboxRepository,
-    PgWebhookDeliveryRepository, PinnedHttp1Transport, ProductionEmailTransportRouter,
-    SystemDnsResolver, WebhookDeliveryEngine, WebhookDispatchMetrics, WebhookRetryPolicy,
+    PgWebhookDeliveryRepository, PgZaloZnsRepository, PinnedHttp1Transport,
+    ProductionEmailTransportRouter, SystemDnsResolver, WebhookDeliveryEngine,
+    WebhookDispatchMetrics, WebhookRetryPolicy,
 };
-use ferqora_foundation::{DbPoolConfig, DomainError, RequestId};
+use ferqora_foundation::{DbPoolConfig, DomainError, OrderId, RequestId};
 use ferqora_inventory::PgInventoryRepository;
 use ferqora_observability::{AuditActorType, NewAuditEvent, PgAuditRepository, RedactedSecret};
+use ferqora_store::StoreScopeGuard;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use tokio::sync::watch;
@@ -82,10 +84,18 @@ impl WorkerConfig {
         let is_production_like = vars.get("FERQORA_ENV").is_some_and(|v| {
             v.eq_ignore_ascii_case("production") || v.eq_ignore_ascii_case("staging")
         });
-        if is_production_like && (raw_db.contains("dev_only") || raw_key.contains("dev_only")) {
+        let has_placeholder = |val: &str| {
+            let lower = val.to_ascii_lowercase();
+            lower.contains("dev_only")
+                || lower.contains("replace_with")
+                || lower.contains("change_me")
+                || lower.contains("default_sandbox")
+                || lower.contains("override_me")
+        };
+        if is_production_like && (has_placeholder(&raw_db) || has_placeholder(&raw_key)) {
             return Err(DomainError::Validation {
                 code: "INSECURE_DEV_CREDENTIALS_IN_PRODUCTION",
-                message: "Development/test credentials cannot be used when FERQORA_ENV=production"
+                message: "Development/placeholder credentials cannot be used when FERQORA_ENV=production|staging"
                     .to_string(),
             });
         }
@@ -247,6 +257,11 @@ pub struct WorkerTickMetrics {
     pub webhook_dispatch: WebhookDispatchMetrics,
     pub email_deliveries_enqueued: usize,
     pub email_dispatch: EmailDispatchMetrics,
+    pub vietqr_intents_expired: usize,
+    pub zalo_zns_auto_sent: usize,
+    pub marketplace_sync_queued: usize,
+    pub marketplace_sync_executed: usize,
+    pub siem_events_streamed: usize,
 }
 
 pub struct WorkerEngine {
@@ -329,6 +344,13 @@ impl WorkerEngine {
         let events = PgOutboxRepository::claim_batch_in_tx(&mut tx, self.batch_size).await?;
         metrics.outbox_claimed = events.len();
 
+        let mut zalo_candidates: Vec<(
+            ferqora_foundation::StoreId,
+            Option<OrderId>,
+            String,
+            String,
+            serde_json::Value,
+        )> = Vec::new();
         for event in &events {
             // Anti-resurrection tombstone guard: never fan out stale customer events for erased subjects.
             if !event.event_type.starts_with("privacy.") {
@@ -371,6 +393,33 @@ impl WorkerEngine {
                         )
                         .await?;
                         metrics.email_deliveries_enqueued += em_enqueued;
+
+                        // Collect Zalo ZNS auto-dispatch candidates for order lifecycle events
+                        if matches!(
+                            event.event_type.as_str(),
+                            "order.placed" | "order.confirmed" | "order.fulfilled"
+                        ) {
+                            if let Some(phone) = event
+                                .payload
+                                .get("customer_phone")
+                                .and_then(serde_json::Value::as_str)
+                                .filter(|s| !s.trim().is_empty())
+                            {
+                                let oid = event
+                                    .payload
+                                    .get("order_id")
+                                    .and_then(serde_json::Value::as_str)
+                                    .and_then(|s| uuid::Uuid::parse_str(s).ok())
+                                    .map(OrderId::from_uuid);
+                                zalo_candidates.push((
+                                    event.store_id,
+                                    oid,
+                                    event.event_type.clone(),
+                                    phone.to_string(),
+                                    event.payload.clone(),
+                                ));
+                            }
+                        }
                     }
                     PgOutboxRepository::mark_processed_in_tx(&mut tx, event.id).await?;
                     metrics.outbox_processed += 1;
@@ -495,15 +544,138 @@ impl WorkerEngine {
         metrics.bulk_jobs_processed =
             PgBulkJobRepository::process_pending_bulk_jobs_batch(&self.pool, 4).await?;
 
+        // 6. Sweep expired VietQR payment intents (`pending -> expired`) with SKIP LOCKED
+        let expired_vietqr = sqlx::query(
+            r#"
+            WITH due AS (
+                SELECT id FROM vietqr_payment_intents
+                 WHERE status = 'pending' AND expires_at <= now()
+                 ORDER BY expires_at ASC
+                 LIMIT $1
+                 FOR UPDATE SKIP LOCKED
+            )
+            UPDATE vietqr_payment_intents v
+               SET status = 'expired'
+              FROM due
+             WHERE v.id = due.id
+            "#,
+        )
+        .bind(i64::from(self.batch_size))
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
+        metrics.vietqr_intents_expired = usize::try_from(expired_vietqr).unwrap_or(0);
+
+        // 7. Auto-dispatch Zalo ZNS notifications for stores with enabled Zalo OA & template mappings
+        if let Some(ref em_engine) = self.email_engine {
+            let (mk, _kv) = em_engine.master_key_and_version();
+            for (store_id, oid, ev_type, phone, payload) in zalo_candidates {
+                let scope = StoreScopeGuard::new(store_id);
+                if let Ok(Some(cfg)) = PgZaloZnsRepository::get_config(&self.pool, scope).await {
+                    if cfg.enabled && cfg.has_access_token {
+                        let tmpl_key = if ev_type == "order.fulfilled" {
+                            "order_fulfilled"
+                        } else {
+                            "order_confirmed"
+                        };
+                        if let Some(tmpl_id) = cfg
+                            .templates
+                            .get(tmpl_key)
+                            .or_else(|| cfg.templates.get("order_confirmed"))
+                            .and_then(serde_json::Value::as_str)
+                            .filter(|s| !s.trim().is_empty())
+                        {
+                            match PgZaloZnsRepository::send_and_record(
+                                &self.pool, scope, mk, oid, &phone, tmpl_id, &payload,
+                            )
+                            .await
+                            {
+                                Ok(_) => {
+                                    metrics.zalo_zns_auto_sent += 1;
+                                }
+                                Err(err) => {
+                                    tracing::warn!(
+                                        store_id = %store_id,
+                                        order_id = ?oid,
+                                        template_id = %tmpl_id,
+                                        error = %err,
+                                        "Zalo ZNS auto-dispatch failed"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 8a. Detect enabled marketplace channels with newer inventory movements and enqueue deduplicated sync jobs
+        let stale_channels: Vec<(uuid::Uuid, String)> = sqlx::query_as(
+            r#"
+            SELECT mc.store_id, mc.channel
+              FROM marketplace_channel_connections mc
+             WHERE mc.enabled = true
+               AND EXISTS (
+                   SELECT 1 FROM inventory_movements im
+                    WHERE im.store_id = mc.store_id
+                      AND (mc.last_synced_at IS NULL OR im.occurred_at > mc.last_synced_at)
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM jobs j
+                    WHERE j.store_id = mc.store_id
+                      AND j.queue_name = 'marketplace_sync'
+                      AND j.job_type = 'push_inventory'
+                      AND j.status IN ('queued', 'running')
+                      AND j.payload->>'channel' = mc.channel
+               )
+             LIMIT $1
+            "#,
+        )
+        .bind(i64::from(self.batch_size))
+        .fetch_all(&self.pool)
+        .await?;
+        for (store_uuid, channel) in stale_channels {
+            sqlx::query(
+                r#"
+                INSERT INTO jobs (id, store_id, queue_name, job_type, payload, status)
+                VALUES ($1, $2, 'marketplace_sync', 'push_inventory', $3, 'queued')
+                "#,
+            )
+            .bind(uuid::Uuid::new_v4())
+            .bind(store_uuid)
+            .bind(serde_json::json!({ "channel": channel }))
+            .execute(&self.pool)
+            .await?;
+            metrics.marketplace_sync_queued += 1;
+        }
+
+        // 8b. Consume due `marketplace_sync` jobs with SKIP LOCKED and execute live inventory pushes
+        // 9. Stream incremental redacted `audit_events` to enabled SIEM `webhook_ndjson` sinks
+        if let Some(ref em_engine) = self.email_engine {
+            let (mk, _kv) = em_engine.master_key_and_version();
+            metrics.marketplace_sync_executed =
+                ferqora_extension::dispatch_marketplace_sync_jobs_batch(
+                    &self.pool,
+                    mk,
+                    self.batch_size.min(10),
+                )
+                .await?;
+            metrics.siem_events_streamed =
+                ferqora_extension::dispatch_siem_webhook_ndjson_batch(&self.pool, mk).await?;
+        }
+
         Ok(metrics)
     }
 
     /// Runs the worker loop until `shutdown_rx` signals `true`, finishing any in-flight tick cleanly.
+    /// Transient tick errors are logged and retried with bounded exponential backoff rather than
+    /// terminating the worker process permanently.
     pub async fn run_until_shutdown(
         &self,
         poll_interval: Duration,
         mut shutdown_rx: watch::Receiver<bool>,
     ) -> Result<(), DomainError> {
+        let mut consecutive_errors: u32 = 0;
         loop {
             if *shutdown_rx.borrow() {
                 tracing::info!(
@@ -512,16 +684,36 @@ impl WorkerEngine {
                 return Ok(());
             }
 
-            let metrics = self.run_tick().await?;
-            if metrics.outbox_claimed > 0
-                || metrics.expired_reservations_released > 0
-                || metrics.email_dispatch.claimed > 0
-            {
-                tracing::info!(?metrics, "Completed worker tick");
-            }
+            let sleep_dur = match self.run_tick().await {
+                Ok(metrics) => {
+                    consecutive_errors = 0;
+                    if metrics.outbox_claimed > 0
+                        || metrics.expired_reservations_released > 0
+                        || metrics.email_dispatch.claimed > 0
+                    {
+                        tracing::info!(?metrics, "Completed worker tick");
+                    }
+                    poll_interval
+                }
+                Err(err) => {
+                    consecutive_errors = consecutive_errors.saturating_add(1);
+                    let shift = consecutive_errors.min(5);
+                    let backoff_ms = poll_interval
+                        .as_millis()
+                        .saturating_mul(1_u128 << shift)
+                        .min(30_000) as u64;
+                    tracing::error!(
+                        consecutive_errors,
+                        backoff_ms,
+                        error = %err,
+                        "Worker tick failed; retrying after backoff"
+                    );
+                    Duration::from_millis(backoff_ms.max(250))
+                }
+            };
 
             tokio::select! {
-                _ = tokio::time::sleep(poll_interval) => {}
+                _ = tokio::time::sleep(sleep_dur) => {}
                 changed = shutdown_rx.changed() => {
                     if changed.is_err() || *shutdown_rx.borrow() {
                         tracing::info!("ferqora-worker received graceful shutdown signal; exiting");

@@ -340,6 +340,9 @@ def main():
         26: ("wasm_policy_hooks", "wasm_policy_executions", "wasm_sha256"),
         27: ("pos_registers", "pos_shifts", "pos_offline_transactions"),
         28: ("enterprise_sso_providers", "scim_directory_users", "einvoice_submissions", "siem_sink_configs"),
+        29: ("draft_orders", "order_edits", "order_exchanges", "vietqr_payment_configs", "cod_reconciliations", "shipping_carrier_configs", "zalo_zns_configs", "store_ui_preferences", "workflow_runs"),
+        30: ("marketplace_channel_connections", "marketplace_sku_mappings", "marketplace_synced_orders", "vn_einvoice_provider_configs", "admin_ui_widgets"),
+        31: ("media_assets",),
     }
     for ver, tokens in wave2_checks.items():
         if latest_ver >= ver:

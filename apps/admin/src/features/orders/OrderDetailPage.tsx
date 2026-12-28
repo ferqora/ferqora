@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, CreditCard, RotateCcw, XCircle } from 'lucide-react';
-import type { Order, Refund } from '@ferqora/sdk';
+import { ArrowLeft, CheckCircle2, Clock, CreditCard, MessageSquare, RotateCcw, ShieldAlert, XCircle } from 'lucide-react';
+import type { Order, OrderClaimView, OrderNoteView, Refund } from '@ferqora/sdk';
 import { useAuth } from '../auth/AuthContext';
 import { useToast } from '../../components/ToastContext';
 import { createIdempotencyKey, extractApiError, type FormattedApiError } from '../../lib/sdk';
@@ -16,6 +16,7 @@ import {
   ResponsiveTable,
   StatusBadge,
 } from '../../components/ui';
+import { OrderPostOpsPanel } from './OrderPostOpsPanel';
 
 type EnrichedOrder = Order & {
   readonly payment_intent_id?: string | null;
@@ -48,6 +49,17 @@ export const OrderDetailPage: React.FC = () => {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
+  // Order Claims, Internal Notes & Timeline
+  const [claims, setClaims] = useState<readonly OrderClaimView[]>([]);
+  const [notes, setNotes] = useState<readonly OrderNoteView[]>([]);
+  const [timeline, setTimeline] = useState<
+    readonly { readonly kind: string; readonly summary: string; readonly occurred_at: string }[]
+  >([]);
+  const [claimType, setClaimType] = useState<'refund' | 'replace'>('replace');
+  const [claimReason, setClaimReason] = useState('');
+  const [claimRefundInput, setClaimRefundInput] = useState('0');
+  const [newNoteBody, setNewNoteBody] = useState('');
+
   const canRefund = hasPermission(user?.permissions, 'refunds.approve');
   const canConfirmPay = hasPermission(user?.permissions, 'payments.manage');
   const canWriteOrders = hasPermission(user?.permissions, 'orders.write');
@@ -61,6 +73,16 @@ export const OrderDetailPage: React.FC = () => {
       setOrder(o);
       if (o.refunds && o.refunds.length > 0) {
         setLastRefund(o.refunds[0]);
+      }
+      if (typeof client.adminListOrderClaims === 'function') {
+        const [clRes, ntRes, tlRes] = await Promise.all([
+          client.adminListOrderClaims(orderId).catch(() => ({ items: [] })),
+          client.adminListOrderNotes(orderId).catch(() => ({ items: [] })),
+          client.adminGetOrderTimeline(orderId).catch(() => ({ items: [] })),
+        ]);
+        setClaims(clRes.items ?? []);
+        setNotes(ntRes.items ?? []);
+        setTimeline(tlRes.items ?? []);
       }
     } catch (err) {
       setError(extractApiError(err));
@@ -126,7 +148,7 @@ export const OrderDetailPage: React.FC = () => {
       setRefundOpen(false);
       setRefundReason('');
       setRefundIdemKey(createIdempotencyKey('ref'));
-      // NEVER claim "Refund successful" on HTTP 202 — show exact durable backend status!
+      // NEVER claim "Refund successful" on HTTP 202: show exact durable backend status!
       pushToast(
         `Refund request recorded with status "${created.status}". Awaiting provider reconciliation.`,
         'default'
@@ -181,6 +203,47 @@ export const OrderDetailPage: React.FC = () => {
     }
   };
 
+  const onCreateClaim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!order || !claimReason.trim()) return;
+    setError(null);
+    try {
+      const refundMinor =
+        claimType === 'refund'
+          ? parseMoneyToMinor(claimRefundInput || '0', order.total.currency) ?? 0
+          : 0;
+      await client.adminCreateOrderClaim(order.id, {
+        claim_type: claimType,
+        reason: claimReason.trim(),
+        refund_amount_minor: refundMinor,
+        currency: order.total.currency,
+      });
+      setClaimReason('');
+      setClaimRefundInput('0');
+      pushToast('Order claim recorded.', 'success');
+      await load();
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
+  const onAddNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!order || !newNoteBody.trim()) return;
+    setError(null);
+    try {
+      await client.adminAddOrderNote(order.id, {
+        body: newNoteBody.trim(),
+        is_internal: true,
+      });
+      setNewNoteBody('');
+      pushToast('Internal order note added.', 'success');
+      await load();
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
   const refundableMinor = order
     ? Math.max(
         0,
@@ -214,6 +277,68 @@ export const OrderDetailPage: React.FC = () => {
                 Confirm Manual Payment
               </button>
             )}
+            {order &&
+              canConfirmPay &&
+              order.payment_intent_id &&
+              order.payment_status === 'authorized' && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={submitting}
+                    onClick={async () => {
+                      const ok = await ensureStepUp(`capturing payment on ${order.order_number}`);
+                      if (!ok) return;
+                      setSubmitting(true);
+                      setError(null);
+                      try {
+                        await client.adminCaptureStripePayment(
+                          order.id,
+                          createIdempotencyKey('cap'),
+                          'true',
+                          { payment_intent_id: order.payment_intent_id!, amount: order.total }
+                        );
+                        pushToast('Authorized payment captured.', 'success');
+                        await load();
+                      } catch (err) {
+                        setError(extractApiError(err));
+                      } finally {
+                        setSubmitting(false);
+                      }
+                    }}
+                  >
+                    <CheckCircle2 size={14} aria-hidden="true" />
+                    Capture Payment
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={submitting}
+                    onClick={async () => {
+                      const ok = await ensureStepUp(`voiding authorization on ${order.order_number}`);
+                      if (!ok) return;
+                      setSubmitting(true);
+                      setError(null);
+                      try {
+                        await client.adminCancelStripePayment(
+                          order.id,
+                          createIdempotencyKey('void'),
+                          'true',
+                          { payment_intent_id: order.payment_intent_id!, reason: 'requested_by_customer' }
+                        );
+                        pushToast('Payment authorization voided.', 'success');
+                        await load();
+                      } catch (err) {
+                        setError(extractApiError(err));
+                      } finally {
+                        setSubmitting(false);
+                      }
+                    }}
+                  >
+                    Void Auth
+                  </button>
+                </>
+              )}
             {order &&
               canRefund &&
               ['paid', 'partially_refunded'].includes(order.payment_status) && (
@@ -269,8 +394,8 @@ export const OrderDetailPage: React.FC = () => {
             <div className="banner banner-warning" role="status">
               <div className="stack-sm">
                 <div>
-                  <strong>Durable Refund #{lastRefund.id.slice(0, 8)}</strong> — Backend status:{' '}
-                  <StatusBadge status={lastRefund.status} /> (
+                  <strong>Durable Refund #{lastRefund.id.slice(0, 8)}</strong> (Backend status:{' '}
+                  <StatusBadge status={lastRefund.status} />) (
                   <span className="num">
                     {formatMoney(lastRefund.amount.amount_minor, lastRefund.amount.currency)}
                   </span>
@@ -387,6 +512,21 @@ export const OrderDetailPage: React.FC = () => {
               <div style={{ marginTop: 12 }}>
                 <Badge variant="neutral">Server-Authoritative Snapshot</Badge>
               </div>
+              {order.refunds && order.refunds.length > 0 && (
+                <div className="stack-xs" style={{ marginTop: 12 }}>
+                  <div className="field-label">Refund History ({order.refunds.length})</div>
+                  {order.refunds.map((ref) => (
+                    <div key={ref.id} className="row-between" style={{ fontSize: '0.82rem' }}>
+                      <span className="mono">
+                        #{ref.id.slice(0, 8)} ({ref.status})
+                      </span>
+                      <span className="num">
+                        {formatMoney(ref.amount.amount_minor, ref.amount.currency)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </aside>
           </div>
         </>
@@ -487,6 +627,162 @@ export const OrderDetailPage: React.FC = () => {
           </form>
         )}
       </Modal>
+
+      {order && (
+        <OrderPostOpsPanel
+          orderId={order.id}
+          customerEmail={order.customer_email ?? ''}
+          currency={order.total.currency}
+          onOrderMutated={load}
+        />
+      )}
+
+      {order && (
+        <div className="grid-2">
+          <section className="card stack-md">
+            <div className="row" style={{ gap: 8 }}>
+              <ShieldAlert size={16} aria-hidden="true" />
+              <h2 className="card-title">Order Claims ({claims.length})</h2>
+            </div>
+            <form className="stack-xs" onSubmit={onCreateClaim}>
+              <div className="grid-2">
+                <select
+                  className="select"
+                  value={claimType}
+                  onChange={(e) => setClaimType(e.target.value as 'refund' | 'replace')}
+                >
+                  <option value="replace">Replacement Claim</option>
+                  <option value="refund">Damage / Loss Refund Claim</option>
+                </select>
+                {claimType === 'refund' && (
+                  <input
+                    className="input mono"
+                    value={claimRefundInput}
+                    onChange={(e) => setClaimRefundInput(e.target.value)}
+                    placeholder={`Amount (${order.total.currency})`}
+                  />
+                )}
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <input
+                  className="input"
+                  style={{ flex: 1 }}
+                  value={claimReason}
+                  onChange={(e) => setClaimReason(e.target.value)}
+                  placeholder="Damaged in transit / missing item reason..."
+                  required
+                />
+                <button type="submit" className="btn btn-secondary btn-sm">
+                  Create Claim
+                </button>
+              </div>
+            </form>
+            {claims.length === 0 ? (
+              <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No claims filed for this order.</p>
+            ) : (
+              <div className="stack-xs">
+                {claims.map((c) => (
+                  <div
+                    key={c.id}
+                    className="row-between"
+                    style={{
+                      padding: 10,
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 'var(--radius-sm)',
+                    }}
+                  >
+                    <div>
+                      <strong className="mono">{c.claim_number}</strong>{' '}
+                      <Badge variant="warning">{c.claim_type}</Badge>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{c.reason}</div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <StatusBadge status={c.status} />
+                      {c.refund_amount_minor > 0 && (
+                        <div className="num" style={{ fontSize: '0.82rem' }}>
+                          {formatMoney(c.refund_amount_minor, c.currency)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="card stack-md">
+            <div className="row" style={{ gap: 8 }}>
+              <MessageSquare size={16} aria-hidden="true" />
+              <h2 className="card-title">Internal Order Notes ({notes.length})</h2>
+            </div>
+            <form className="row" style={{ gap: 8 }} onSubmit={onAddNote}>
+              <input
+                className="input"
+                style={{ flex: 1 }}
+                value={newNoteBody}
+                onChange={(e) => setNewNoteBody(e.target.value)}
+                placeholder="Add internal fulfillment or support note..."
+                required
+              />
+              <button type="submit" className="btn btn-secondary btn-sm">
+                Add Note
+              </button>
+            </form>
+            {notes.length === 0 ? (
+              <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No internal notes yet.</p>
+            ) : (
+              <div className="stack-xs">
+                {notes.map((n) => (
+                  <div
+                    key={n.id}
+                    style={{
+                      padding: 10,
+                      background: 'var(--bg-subtle)',
+                      borderRadius: 'var(--radius-sm)',
+                      fontSize: '0.86rem',
+                    }}
+                  >
+                    <div>{n.body}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                      {formatDateTime(n.created_at)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {order && timeline.length > 0 && (
+        <section className="card stack-sm">
+          <div className="row" style={{ gap: 8 }}>
+            <Clock size={16} aria-hidden="true" />
+            <h2 className="card-title">Unified Order Timeline ({timeline.length})</h2>
+          </div>
+          <div className="stack-xs">
+            {timeline.map((ev, idx) => (
+              <div
+                key={`${ev.occurred_at}-${idx}`}
+                className="row-between"
+                style={{
+                  padding: '8px 10px',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  fontSize: '0.85rem',
+                }}
+              >
+                <div className="row" style={{ gap: 8 }}>
+                  <Badge variant="neutral">{ev.kind}</Badge>
+                  <span>{ev.summary}</span>
+                </div>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  {formatDateTime(ev.occurred_at)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <Modal open={cancelOpen} title="Cancel Order" onClose={() => setCancelOpen(false)}>
         <form className="stack-md" onSubmit={onCancelOrder}>

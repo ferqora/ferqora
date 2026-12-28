@@ -1,53 +1,69 @@
-/* FERQORA Design System Tokens — Mirrored strictly from packages/ui/tokens.json (WCAG 2.2 AA verified) */
+/* FERQORA Sovereign Emerald Design System Tokens — Strictly synced with packages/ui/tokens.json (WCAG 2.2 AA/AAA verified) */
 :root {
-  /* Primitive Palette */
-  --fq-slate-50: #F8FAFC;
-  --fq-slate-100: #F1F5F9;
-  --fq-slate-200: #E2E8F0;
-  --fq-slate-300: #CBD5E1;
-  --fq-slate-600: #475569;
-  --fq-slate-700: #334155;
-  --fq-slate-900: #0F172A;
+  /* Primitive Sovereign Emerald Palette */
+  --fq-obsidian-950: #060A0C;
+  --fq-obsidian-900: #0B1215;
+  --fq-obsidian-800: #10181B;
+  --fq-obsidian-700: #1B262B;
+  --fq-obsidian-600: #2A3940;
+  --fq-alabaster-50: #F6F8F7;
+  --fq-mist-100: #EDF1EF;
+  --fq-surface-white: #FFFFFF;
+  --fq-subtle-50: #F9FBFA;
+  --fq-hover-100: #EFF4F1;
+  --fq-sage-border: #DCE4E0;
+  --fq-sage-border-strong: #C3D0C9;
+  --fq-ink-primary: #0B1215;
+  --fq-ink-secondary: #4B5563;
   --fq-white: #FFFFFF;
-  --fq-teal-50: #F0FDFA;
-  --fq-teal-700: #0F766E;
-  --fq-teal-800: #115E59;
-  --fq-emerald-50: #ECFDF5;
-  --fq-emerald-800: #065F46;
-  --fq-amber-50: #FFFBEB;
-  --fq-amber-800: #92400E;
-  --fq-red-50: #FEF2F2;
-  --fq-red-700: #B91C1C;
-  --fq-red-800: #991B1B;
 
-  /* Semantic Tokens (Validated by tests/contract/validate_schemas.py) */
-  --bg-canvas: #F8FAFC;
+  /* Brand & Accent */
+  --fq-emerald-900: #052E16;
+  --fq-emerald-800: #065F46;
+  --fq-emerald-700: #047857;
+  --fq-emerald-500: #10B981;
+  --fq-emerald-400: #34D399;
+  --fq-emerald-50: #ECFDF5;
+  --fq-amber-700: #B45309;
+
+  /* Semantic Tokens (Mirrored from packages/ui/tokens.json — WCAG 2.2 AA/AAA verified) */
+  --bg-canvas: #F6F8F7;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #F1F5F9;
-  --border-subtle: #E2E8F0;
-  --border-strong: #CBD5E1;
-  --text-primary: #0F172A;
-  --text-secondary: #475569;
-  --brand-primary: #0F766E;
-  --brand-primary-hover: #115E59;
-  --brand-tint: #F0FDFA;
+  --bg-sidebar: #EDF1EF;
+  --bg-topbar: #0B1215;
+  --bg-topbar-surface: #1B262B;
+  --bg-topbar-border: #2A3940;
+  --bg-subtle: #F9FBFA;
+  --bg-hover: #EFF4F1;
+  --border-subtle: #DCE4E0;
+  --border-strong: #C3D0C9;
+  --text-primary: #0B1215;
+  --text-secondary: #4B5563;
+  --brand-primary: #047857;
+  --brand-primary-hover: #065F46;
+  --brand-accent: #047857;
+  --brand-accent-hover: #065F46;
+  --brand-tint: #ECFDF5;
   --text-on-brand: #FFFFFF;
 
+  /* Status Tokens */
   --status-success-bg: #ECFDF5;
   --status-success-text: #065F46;
+  --status-success-dot: #10B981;
   --status-warning-bg: #FFFBEB;
   --status-warning-text: #92400E;
+  --status-warning-dot: #D97706;
   --status-danger-bg: #FEF2F2;
   --status-danger-text: #991B1B;
   --status-danger-solid: #B91C1C;
   --text-on-danger: #FFFFFF;
 
-  /* Typography */
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Self-Hosted Bilingual Typography (EN/VI Native) */
+  --font-sans: 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* 8px Spatial Grid */
+  /* 4px / 8px Spatial Grid */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -57,23 +73,55 @@
   --space-8: 32px;
   --space-12: 48px;
 
-  /* Radii & Elevation */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  /* Radii & Hairline Elevation */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --radius-pill: 9999px;
 
-  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-md: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);
+  --shadow-xs: 0 1px 0 0 rgba(11, 18, 21, 0.06);
+  --shadow-card: 0 1px 0 0 rgba(11, 18, 21, 0.06), 0 0 0 1px rgba(11, 18, 21, 0.05);
+  --shadow-sm: 0 1px 2px rgba(11, 18, 21, 0.08), 0 0 0 1px rgba(11, 18, 21, 0.05);
+  --shadow-md: 0 12px 32px -6px rgba(11, 18, 21, 0.14), 0 4px 12px -4px rgba(11, 18, 21, 0.08);
+  --shadow-btn-primary: inset 0 1px 0 0 rgba(255, 255, 255, 0.18), 0 1px 0 0 rgba(6, 95, 70, 0.35);
+  --shadow-btn-secondary: inset 0 -1px 0 0 rgba(11, 18, 21, 0.06), 0 1px 0 0 rgba(11, 18, 21, 0.04);
 
   /* Focus & Motion */
-  --focus-ring: 0 0 0 3px rgba(15, 118, 110, 0.25);
+  --focus-ring: 0 0 0 2px #FFFFFF, 0 0 0 4px #047857;
   --transition-fast: 140ms cubic-bezier(0.2, 0, 0, 1);
 
   /* Layout */
-  --sidebar-width: 256px;
-  --topbar-height: 60px;
+  --sidebar-width: 244px;
+  --topbar-height: 56px;
+}
+
+[data-theme='dark'] {
+  --bg-canvas: #080D0F;
+  --bg-surface: #10181B;
+  --bg-sidebar: #0B1215;
+  --bg-topbar: #060A0C;
+  --bg-topbar-surface: #141F24;
+  --bg-topbar-border: #23333A;
+  --bg-subtle: #141E22;
+  --bg-hover: #1A262B;
+  --border-subtle: #1E2C30;
+  --border-strong: #2C3F45;
+  --text-primary: #F1F5F3;
+  --text-secondary: #94A39D;
+  --brand-primary: #10B981;
+  --brand-primary-hover: #34D399;
+  --brand-accent: #34D399;
+  --brand-accent-hover: #6EE7B7;
+  --brand-tint: #064E3B;
+  --text-on-brand: #052E16;
+  --status-success-bg: #064E3B;
+  --status-success-text: #A7F3D0;
+  --status-warning-bg: #451A03;
+  --status-warning-text: #FDE68A;
+  --status-danger-bg: #450A0A;
+  --status-danger-text: #FECACA;
+  --status-danger-solid: #DC2626;
+  --focus-ring: 0 0 0 2px #080D0F, 0 0 0 4px #34D399;
 }
 
 @media (prefers-reduced-motion: reduce) {

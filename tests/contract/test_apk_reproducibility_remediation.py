@@ -194,9 +194,9 @@ def main() -> int:
     assert nginx_pins["libexpat"] == "2.11.0-r0"
     assert nginx_pins["zlib"] == "1.4-r0"
     assert nginx_pins["zstd-libs"] == "1.6.0-r1"
-    assert nginx_pins["busybox"] == "1.37.0-r32"
-    assert nginx_pins["busybox-binsh"] == "1.37.0-r32"
-    assert nginx_pins["ssl_client"] == "1.37.0-r32"
+    assert nginx_pins["busybox"] == "1.37.0-r35"
+    assert nginx_pins["busybox-binsh"] == "1.37.0-r35"
+    assert nginx_pins["ssl_client"] == "1.37.0-r35"
 
     tmp = Path(tempfile.mkdtemp(prefix="ferqora_apk_repro_test_"))
     checks = 0
@@ -439,19 +439,19 @@ def main() -> int:
             "APK-10b:downgraded_manifest_rejected",
         )
 
-        # CVE-2026-140044 regression guard: stale busybox 1.37.0-r31 in nginx_runtime MUST fail closed
+        # CVE-2026-124747 & CVE-2026-38754 regression guard: stale busybox 1.37.0-r32 in nginx_runtime MUST fail closed
         man_bad_busybox = tmp / "nginx-bad-busybox.txt"
         man_bad_busybox.write_text(
             man_ok.read_text()
-            .replace("busybox-1.37.0-r32", "busybox-1.37.0-r31")
-            .replace("busybox-binsh-1.37.0-r32", "busybox-binsh-1.37.0-r31")
-            .replace("ssl_client-1.37.0-r32", "ssl_client-1.37.0-r31"),
+            .replace("busybox-1.37.0-r35", "busybox-1.37.0-r32")
+            .replace("busybox-binsh-1.37.0-r35", "busybox-binsh-1.37.0-r32")
+            .replace("ssl_client-1.37.0-r35", "ssl_client-1.37.0-r32"),
             encoding="utf-8",
         )
         expect_cli_fail(
             ["python3", str(VERIFIER), "verify-manifest", "--profile", "nginx_runtime", "--manifest", str(man_bad_busybox)],
             "MANIFEST_PACKAGE_MISMATCH",
-            "APK-10d:cve_2026_140044_vulnerable_busybox_rejected",
+            "APK-10d:cve_2026_124747_vulnerable_busybox_rejected",
         )
 
         stale_rejected = False

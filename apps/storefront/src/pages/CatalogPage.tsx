@@ -174,7 +174,7 @@ export default function CatalogPage(): React.JSX.Element {
             type="button"
             className={`sf-pill ${!categoryHandle ? 'sf-pill-active' : ''}`}
             aria-pressed={!categoryHandle}
-            onClick={() => navigate(sort === 'newest' ? '/products' : `/products?sort=${sort}`)}
+            onClick={() => navigate(localizePath(sort === 'newest' ? '/products' : `/products?sort=${sort}`))}
           >
             All
           </button>
@@ -188,9 +188,11 @@ export default function CatalogPage(): React.JSX.Element {
                 aria-pressed={active}
                 onClick={() =>
                   navigate(
-                    sort === 'newest'
-                      ? `/categories/${encodeURIComponent(cat.handle)}`
-                      : `/categories/${encodeURIComponent(cat.handle)}?sort=${sort}`
+                    localizePath(
+                      sort === 'newest'
+                        ? `/categories/${encodeURIComponent(cat.handle)}`
+                        : `/categories/${encodeURIComponent(cat.handle)}?sort=${sort}`
+                    )
                   )
                 }
               >
@@ -235,7 +237,7 @@ export default function CatalogPage(): React.JSX.Element {
           }
           action={
             categoryHandle ? (
-              <Link to="/products" className="sf-btn sf-btn-primary">
+              <Link to={localizePath('/products')} className="sf-btn sf-btn-primary">
                 View all products
               </Link>
             ) : undefined

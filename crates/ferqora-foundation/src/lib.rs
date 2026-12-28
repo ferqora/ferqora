@@ -577,6 +577,115 @@ pub fn validate_public_egress_ip(ip: IpAddr) -> Result<(), DomainError> {
     }
 }
 
+/// Returns true when the current process is configured with `FERQORA_ENV=production|staging`.
+#[must_use]
+pub fn is_production_like_env() -> bool {
+    std::env::var("FERQORA_ENV")
+        .is_ok_and(|v| v.eq_ignore_ascii_case("production") || v.eq_ignore_ascii_case("staging"))
+}
+
+/// Validates an outbound HTTP(S) base URL against SSRF and scheme downgrade attacks.
+///
+/// - Rejects control characters, embedded credentials (`user:pass@`), and empty hosts.
+/// - In `production`/`staging`: requires `https://` and blocks loopback, private/RFC1918,
+///   link-local/metadata (`169.254.169.254`), CGNAT, and internal hostnames (`localhost`,
+///   `*.local`, `*.internal`, `metadata.google.internal`).
+/// - In non-production (`development`/`test`): permits `http://127.0.0.1` / `http://localhost`
+///   / `http://[::1]` for local wire servers while still blocking cloud metadata & non-loopback
+///   private networks on `https://` / `http://`.
+pub fn validate_outbound_http_url(raw_url: &str) -> Result<String, DomainError> {
+    let trimmed = raw_url.trim().trim_end_matches('/');
+    if trimmed.is_empty()
+        || trimmed.contains('\r')
+        || trimmed.contains('\n')
+        || trimmed.chars().any(char::is_control)
+    {
+        return Err(DomainError::Validation {
+            code: "INVALID_OUTBOUND_URL",
+            message: "Outbound HTTP URL is empty or contains invalid characters".to_string(),
+        });
+    }
+
+    let (scheme, rest) = trimmed
+        .split_once("://")
+        .ok_or_else(|| DomainError::Validation {
+            code: "INVALID_OUTBOUND_URL",
+            message: "Outbound HTTP URL must include an explicit http:// or https:// scheme"
+                .to_string(),
+        })?;
+    let scheme_lower = scheme.to_ascii_lowercase();
+    if scheme_lower != "https" && scheme_lower != "http" {
+        return Err(DomainError::Validation {
+            code: "INVALID_OUTBOUND_SCHEME",
+            message: format!("Unsupported outbound URL scheme '{scheme}'"),
+        });
+    }
+
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return Err(DomainError::Validation {
+            code: "INVALID_OUTBOUND_AUTHORITY",
+            message: "Outbound URL must specify a host without embedded credentials".to_string(),
+        });
+    }
+
+    let host_raw = if let Some(after_open) = authority.strip_prefix('[') {
+        after_open
+            .split(']')
+            .next()
+            .ok_or_else(|| DomainError::Validation {
+                code: "INVALID_OUTBOUND_HOST",
+                message: "Malformed IPv6 host in outbound URL".to_string(),
+            })?
+    } else {
+        authority.split(':').next().unwrap_or_default()
+    };
+    let host_lower = host_raw.trim_end_matches('.').to_ascii_lowercase();
+    if host_lower.is_empty() {
+        return Err(DomainError::Validation {
+            code: "INVALID_OUTBOUND_HOST",
+            message: "Outbound URL host must not be empty".to_string(),
+        });
+    }
+
+    let prod = is_production_like_env();
+    let is_loopback_host = host_lower == "localhost"
+        || host_lower == "127.0.0.1"
+        || host_lower == "::1"
+        || host_lower
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+
+    if prod && scheme_lower != "https" {
+        return Err(DomainError::Validation {
+            code: "OUTBOUND_HTTPS_REQUIRED",
+            message: "Production outbound integrations must use https://".to_string(),
+        });
+    }
+
+    if host_lower == "metadata.google.internal"
+        || host_lower == "metadata"
+        || (prod
+            && (is_loopback_host
+                || host_lower.ends_with(".local")
+                || host_lower.ends_with(".internal")
+                || host_lower.ends_with(".localhost")))
+    {
+        return Err(DomainError::Validation {
+            code: "SSRF_BLOCKED_HOST",
+            message: format!("Outbound host '{host_lower}' is blocked by SSRF policy"),
+        });
+    }
+
+    if let Ok(ip) = host_lower.parse::<IpAddr>() {
+        if !(is_loopback_host && !prod) {
+            validate_public_egress_ip(ip)?;
+        }
+    }
+
+    Ok(trimmed.to_string())
+}
+
 // =============================================================================
 // 4. FORMAL COMMERCE STATE MACHINES (OBJECTIVE 5 / DOCS 09)
 // =============================================================================
@@ -1075,8 +1184,18 @@ pub const MIGRATION_0027_UP_SQL: &str =
     include_str!("../../../db/migrations/0027_wave3_pos_channel.up.sql");
 pub const MIGRATION_0028_UP_SQL: &str =
     include_str!("../../../db/migrations/0028_wave3_enterprise_sso_scim_einvoicing_siem.up.sql");
+pub const MIGRATION_0029_UP_SQL: &str =
+    include_str!("../../../db/migrations/0029_wave4_vn_sea_commerce_workflows.up.sql");
+pub const MIGRATION_0030_UP_SQL: &str =
+    include_str!("../../../db/migrations/0030_wave5_roadmap_closure.up.sql");
+pub const MIGRATION_0031_UP_SQL: &str =
+    include_str!("../../../db/migrations/0031_wave6_media_wallets_automation.up.sql");
+pub const MIGRATION_0032_UP_SQL: &str =
+    include_str!("../../../db/migrations/0032_production_indexes_and_oidc_pkce.up.sql");
+pub const MIGRATION_0033_UP_SQL: &str =
+    include_str!("../../../db/migrations/0033_customer_portal_and_commerce_suite.up.sql");
 
-pub const LATEST_SCHEMA_VERSION: i64 = 28;
+pub const LATEST_SCHEMA_VERSION: i64 = 33;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppliedMigration {
@@ -1281,6 +1400,38 @@ impl MigrationRunner {
                 MIGRATION_0028_UP_SQL,
                 hex::encode(Sha256::digest(
                     b"0028_wave3_enterprise_sso_scim_einvoicing_siem_v1",
+                )),
+            ),
+            (
+                29,
+                "0029_wave4_vn_sea_commerce_workflows",
+                MIGRATION_0029_UP_SQL,
+                hex::encode(Sha256::digest(b"0029_wave4_vn_sea_commerce_workflows_v1")),
+            ),
+            (
+                30,
+                "0030_wave5_roadmap_closure",
+                MIGRATION_0030_UP_SQL,
+                hex::encode(Sha256::digest(b"0030_wave5_roadmap_closure_v1")),
+            ),
+            (
+                31,
+                "0031_wave6_media_wallets_automation",
+                MIGRATION_0031_UP_SQL,
+                hex::encode(Sha256::digest(b"0031_wave6_media_wallets_automation_v1")),
+            ),
+            (
+                32,
+                "0032_production_indexes_and_oidc_pkce",
+                MIGRATION_0032_UP_SQL,
+                hex::encode(Sha256::digest(b"0032_production_indexes_and_oidc_pkce_v1")),
+            ),
+            (
+                33,
+                "0033_customer_portal_and_commerce_suite",
+                MIGRATION_0033_UP_SQL,
+                hex::encode(Sha256::digest(
+                    b"0033_customer_portal_and_commerce_suite_v1",
                 )),
             ),
         ]

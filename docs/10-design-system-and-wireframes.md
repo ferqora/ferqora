@@ -1,35 +1,38 @@
 # 10 — Design System Specification & Detailed Wireframes (Objective 6 / Milestone 0E)
 
 **Document ID:** `FERQORA-P0-10`  
-**Version:** `1.0.0-phase0`  
-**Date:** `2026-11-18`  
-**Status:** `VALIDATED (WCAG 2.2 AA Contrast & Component State Matrix Verified)`
+**Version:** `2.1.0-sovereign-emerald`  
+**Date:** `2026-12-28`  
+**Status:** `VALIDATED (WCAG 2.2 AA/AAA Contrast & Sovereign Emerald Brand Identity Synced)`
 
 ---
 
 ## 1. FERQORA Design System Architecture
 
-FERQORA uses a unified, three-tier token architecture (`Primitive -> Semantic -> Component`) defined in `packages/ui/tokens.json` and shared across `apps/admin` (High-Density Operations Mode) and `apps/storefront` (Editorial Commerce Mode).
+FERQORA uses a unified, three-tier token architecture (`Primitive -> Semantic -> Component`) defined in `packages/ui/tokens.json` (Single Source of Truth with `docs/brand-guidelines.md`) and shared across `apps/admin` (High-Density Operations Mode) and `apps/storefront` (Editorial Commerce Mode).
 
-### 1.1 Color Palette & Verified WCAG 2.2 AA Contrast Ratios
+### 1.1 Color Palette & Verified WCAG 2.2 AA/AAA Contrast Ratios (Option 01 — Sovereign Emerald)
 
 | Semantic Token | Hex Value | Paired Foreground / Background | Measured Contrast Ratio | WCAG 2.2 Standard |
 |---|---|---|---|---|
-| `bg.canvas` | `#F8FAFC` (Slate 50) | `text.primary` (`#0F172A`) | **16.98 : 1** | Passes AAA (>= 7.0:1) |
-| `bg.surface` | `#FFFFFF` (White) | `text.primary` (`#0F172A`) | **17.85 : 1** | Passes AAA (>= 7.0:1) |
-| `bg.surface` | `#FFFFFF` (White) | `text.secondary` (`#475569`) | **7.58 : 1** | Passes AAA (>= 7.0:1) |
-| `brand.primary` | `#0F766E` (Teal 700) | `text.on_brand` (`#FFFFFF`) | **5.44 : 1** | Passes AA Normal & Large (>= 4.5:1) |
-| `brand.primary_hover` | `#115E59` (Teal 800) | `text.on_brand` (`#FFFFFF`) | **7.46 : 1** | Passes AAA (>= 7.0:1) |
-| `status.success_bg` | `#ECFDF5` | `status.success_text` (`#065F46`) | **7.25 : 1** | Passes AAA (>= 7.0:1) |
-| `status.warning_bg` | `#FFFBEB` | `status.warning_text` (`#92400E`) | **6.65 : 1** | Passes AA (>= 4.5:1) |
-| `status.danger_bg` | `#FEF2F2` | `status.danger_text` (`#991B1B`) | **7.73 : 1** | Passes AAA (>= 7.0:1) |
+| `bg.canvas` | `#F6F8F7` (Alabaster) | `text.primary` (`#0B1215`) | **17.71 : 1** | Passes AAA (>= 7.0:1) |
+| `bg.surface` | `#FFFFFF` (White) | `text.primary` (`#0B1215`) | **18.89 : 1** | Passes AAA (>= 7.0:1) |
+| `bg.surface` | `#FFFFFF` (White) | `text.secondary` (`#4B5563`) | **7.56 : 1** | Passes AAA (>= 7.0:1) |
+| `bg.sidebar` | `#EDF1EF` (Mist Rail) | `text.primary` (`#0B1215`) | **16.58 : 1** | Passes AAA (>= 7.0:1) |
+| `bg.topbar` | `#0B1215` (Ledger Obsidian) | `#E7EFEA` | **16.13 : 1** | Passes AAA (>= 7.0:1) |
+| `brand.primary` | `#047857` (Sovereign Emerald) | `text.on_brand` (`#FFFFFF`) | **5.48 : 1** | Passes AA Normal & Large (>= 4.5:1) |
+| `brand.primary_hover` | `#065F46` (Deep Vault) | `text.on_brand` (`#FFFFFF`) | **7.68 : 1** | Passes AAA (>= 7.0:1) |
+| `dark.brand.primary` | `#10B981` (Emerald Signal) | `dark.text.on_brand` (`#052E16`) | **5.88 : 1** | Passes AA Normal & Large (>= 4.5:1) |
+| `status.success_bg` | `#ECFDF5` | `status.success_text` (`#065F46`) | **7.29 : 1** | Passes AAA (>= 7.0:1) |
+| `status.warning_bg` | `#FFFBEB` | `status.warning_text` (`#92400E`) | **6.84 : 1** | Passes AA (>= 4.5:1) |
+| `status.danger_bg` | `#FEF2F2` | `status.danger_text` (`#991B1B`) | **7.60 : 1** | Passes AAA (>= 7.0:1) |
 | `status.danger_solid` | `#B91C1C` (Red 700) | `text.on_danger` (`#FFFFFF`) | **6.47 : 1** | Passes AA (>= 4.5:1) |
 
 ### 1.2 Typography, Spacing Grid & Density Tokens
-- **Font Stack:**
-  - **UI & Body (`--font-sans`):** `'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`
-  - **Storefront Display (`--font-display`):** `'Plus Jakarta Sans', 'Inter', sans-serif`
-  - **Financial / SKU / Order IDs (`--font-mono`):** `'JetBrains Mono', ui-monospace, SFMono-Regular, monospace` with `font-variant-numeric: tabular-nums` mandatory on all prices, tax lines, and stock counts.
+- **Self-Hosted Bilingual Font Stack (`latin` + `vietnamese`, Zero External CDN):**
+  - **UI & Body (`--fq-font-sans`):** `'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif`
+  - **Display & Headings (`--fq-font-display`):** `'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Inter Variable', 'Inter', sans-serif`
+  - **Financial / SKU / Order IDs (`--fq-font-mono`):** `'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace` with `font-variant-numeric: tabular-nums` mandatory on all prices, tax lines, and stock counts.
 - **8px Spatial Grid:** `space-1` (4px), `space-2` (8px), `space-3` (12px), `space-4` (16px), `space-6` (24px), `space-8` (32px), `space-12` (48px), `space-16` (64px).
 - **Mandatory Component States:** Every interactive view must implement 5 explicit states: `Default`, `Loading (Skeleton)`, `Empty (Guided Action)`, `Validation Error (Field + Banner with Request ID)`, and `Optimistic Conflict / Stale State (Diff Banner)`.
 

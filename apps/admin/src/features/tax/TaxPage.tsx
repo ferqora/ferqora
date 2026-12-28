@@ -59,6 +59,11 @@ export const TaxPage: React.FC = () => {
   const [prevAmt, setPrevAmt] = useState('100.00');
   const [prevResult, setPrevResult] = useState<Record<string, unknown> | null>(null);
 
+  const [exEmail, setExEmail] = useState('');
+  const [exCountry, setExCountry] = useState('US');
+  const [exCert, setExCert] = useState('');
+  const [exReason, setExReason] = useState('B2B resale certificate');
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -225,6 +230,28 @@ export const TaxPage: React.FC = () => {
                     header: 'Status',
                     render: (z) => <StatusBadge status={z.active ? 'active' : 'disabled'} />,
                   },
+                  {
+                    key: 'act',
+                    header: 'Toggle',
+                    align: 'right',
+                    render: (z) => (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={async () => {
+                          try {
+                            await client.adminUpdateTaxZone(z.id, { active: !z.active });
+                            pushToast(`Tax zone "${z.name}" ${z.active ? 'disabled' : 'enabled'}.`, 'success');
+                            await load();
+                          } catch (err) {
+                            setError(extractApiError(err));
+                          }
+                        }}
+                      >
+                        {z.active ? 'Disable' : 'Enable'}
+                      </button>
+                    ),
+                  },
                 ]}
               />
             </div>
@@ -252,8 +279,85 @@ export const TaxPage: React.FC = () => {
                     header: 'Compound',
                     render: (r) => (r.compound ? <Badge variant="warning">Compound</Badge> : 'Simple'),
                   },
+                  {
+                    key: 'status',
+                    header: 'Status',
+                    render: (r) => <StatusBadge status={r.active ? 'active' : 'disabled'} />,
+                  },
+                  {
+                    key: 'act',
+                    header: 'Toggle',
+                    align: 'right',
+                    render: (r) => (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={async () => {
+                          try {
+                            await client.adminUpdateTaxRule(r.id, { active: !r.active });
+                            pushToast(`Tax rule "${r.name}" ${r.active ? 'disabled' : 'enabled'}.`, 'success');
+                            await load();
+                          } catch (err) {
+                            setError(extractApiError(err));
+                          }
+                        }}
+                      >
+                        {r.active ? 'Disable' : 'Enable'}
+                      </button>
+                    ),
+                  },
                 ]}
               />
+            </div>
+
+            <div className="card stack-sm">
+              <h2 className="card-title">Grant Customer Tax Exemption Certificate</h2>
+              <form
+                className="grid-2"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setError(null);
+                  try {
+                    await client.adminCreateTaxExemption(
+                      {
+                        customer_email: exEmail.trim().toLowerCase(),
+                        country_code: exCountry.trim().toUpperCase(),
+                        certificate_reference: exCert.trim(),
+                        reason: exReason.trim(),
+                        active: true,
+                      },
+                      createIdempotencyKey('tex')
+                    );
+                    setExEmail('');
+                    setExCert('');
+                    pushToast('Customer tax exemption certificate recorded.', 'success');
+                  } catch (err) {
+                    setError(extractApiError(err));
+                  }
+                }}
+              >
+                <label className="field">
+                  <span className="field-label">Customer Email</span>
+                  <input type="email" className="input" value={exEmail} onChange={(e) => setExEmail(e.target.value)} required />
+                </label>
+                <label className="field">
+                  <span className="field-label">Country (ISO-2)</span>
+                  <input className="input mono" maxLength={2} value={exCountry} onChange={(e) => setExCountry(e.target.value)} required />
+                </label>
+                <label className="field">
+                  <span className="field-label">Certificate Ref / Tax ID</span>
+                  <input className="input mono" value={exCert} onChange={(e) => setExCert(e.target.value)} placeholder="VAT-EX-2026-001" required />
+                </label>
+                <label className="field">
+                  <span className="field-label">Reason</span>
+                  <input className="input" value={exReason} onChange={(e) => setExReason(e.target.value)} required />
+                </label>
+                <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
+                  <button type="submit" className="btn btn-secondary btn-sm">
+                    Record Tax Exemption
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
 
