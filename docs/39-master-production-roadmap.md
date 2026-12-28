@@ -2,7 +2,7 @@
 
 - **Document ID:** `FERQORA-MASTER-PRODUCTION-ROADMAP`
 - **Baseline:** `v2.0.0-preview.1` (Apache-2.0 Self-Hosted Community + Enterprise v2.0 + Cloud Control Plane & Ecosystem Tooling, `PostgreSQL 16` Schema `v28`, `23` Rust Crates, `243` OpenAPI 3.1 Operations, `100%` Axum parity)
-- **Active Repository Scope:** `duongtm69/ferqora` (Public Apache-2.0 Core covering `Community`, `Enterprise v2.0`, Cloud Control Plane cell orchestration templates/CLI, and Ecosystem Registry/LTS tooling; live commercial SaaS hosting & external approvals remain `EXTERNAL_GATE_PENDING`).
+- **Active Repository Scope:** `ferqora/ferqora` (Public Apache-2.0 Core covering `Community`, `Enterprise v2.0`, Cloud Control Plane cell orchestration templates/CLI, and Ecosystem Registry/LTS tooling; live commercial SaaS hosting & external approvals remain `EXTERNAL_GATE_PENDING`).
 - **Last Updated:** `2026-12-06`
 
 ---
@@ -12,7 +12,7 @@
 Every wave, milestone, and Pull Request must preserve these foundational engineering and financial guarantees:
 
 1. **Zero Crippled Open-Source Core (`ADR-009`, `ADR-010`):**
-   - `FERQORA Community` and `V1.1`/`V2.0` commerce engine modules live in Apache-2.0 `duongtm69/ferqora` with zero artificial SKU/order/staff/GMV limits and zero mandatory phone-home.
+   - `FERQORA Community` and `V1.1`/`V2.0` commerce engine modules live in Apache-2.0 `ferqora/ferqora` with zero artificial SKU/order/staff/GMV limits and zero mandatory phone-home.
 2. **Memory Safety & Acyclic Crate Boundaries (`ADR-002`, `ADR-013`):**
    - `#![forbid(unsafe_code)]` across all workspace crates (`0` `unsafe` blocks), MSRV `1.89.0`, zero copyleft dependencies, and strict `L0 → L1 → L2 → L3 → L4 → Apps` DAG verified by `tests/contract/validate_dag.py`.
 3. **Integer Financial Precision & Concurrency Safety (`ADR-003`, `ADR-011`):**
@@ -78,7 +78,7 @@ flowchart LR
 
 ---
 
-### Wave 4 — `FERQORA Cloud` (`Phase 7`, Private Control Plane Repo `duongtm69/ferqora-cloud`)
+### Wave 4: `FERQORA Cloud` (`Phase 7`, Private Control Plane Repo `ferqora/ferqora-cloud`)
 
 *Executed ONLY after `FERQORA Community v1.0.0 GA` is battle-tested in production:*
 

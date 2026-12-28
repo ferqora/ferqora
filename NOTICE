@@ -1,11 +1,11 @@
-FERQORA — The Open Commerce Platform
+FERQORA: The Open Commerce Platform
 Copyright 2026 The FERQORA Project Authors
 
 This product includes software developed by The FERQORA Project (https://ferqora.app).
-Clean-room Rust implementation. No Magento or Shopify source code is included.
+Clean-room Rust implementation. No third-party proprietary commerce source code is included.
 
 ================================================================================
-Third-Party Data Notice — Unicode CLDR 49.0.0 (Unicode-3.0)
+Third-Party Data Notice: Unicode CLDR 49.0.0 (Unicode-3.0)
 ================================================================================
 
 This product includes geographic territory/subdivision codes, containment trees,
