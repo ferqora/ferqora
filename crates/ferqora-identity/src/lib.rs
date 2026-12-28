@@ -1188,8 +1188,13 @@ impl PgIdentityRepository {
             email_verified_at,
         )) = user_row
         else {
-            // Perform dummy PBKDF2 work to prevent timing-based account enumeration
-            let _ = verify_password_constant_time(&input.password, DUMMY_PBKDF2_HASH);
+            // Perform dummy PBKDF2 work off the Tokio reactor thread to prevent timing-based account enumeration
+            // without starving async worker threads under login bursts.
+            let dummy_pw = input.password.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                verify_password_constant_time(&dummy_pw, DUMMY_PBKDF2_HASH)
+            })
+            .await;
             let _ = PgAuditRepository::record(
                 pool,
                 &NewAuditEvent {
@@ -1211,8 +1216,14 @@ impl PgIdentityRepository {
         let user_id = UserId::from_uuid(user_uuid);
         let now = Utc::now();
 
-        // Always run constant-time password verification before branching on account status
-        let pw_outcome = verify_password_constant_time(&input.password, &stored_hash);
+        // Always run constant-time password verification off the async reactor before branching on account status
+        let pw_input = input.password.clone();
+        let stored_hash_clone = stored_hash.clone();
+        let pw_outcome = tokio::task::spawn_blocking(move || {
+            verify_password_constant_time(&pw_input, &stored_hash_clone)
+        })
+        .await
+        .map_err(|_| generic_login_failure())?;
 
         if locked_until.is_some_and(|until| until > now) || status == "locked" {
             let _ = PgAuditRepository::record(

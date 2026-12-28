@@ -120,8 +120,13 @@ use notification_handlers::{
     handle_admin_send_test_email, handle_admin_upsert_email_config,
 };
 
+pub mod demo_seed;
+pub mod self_hosted_markets;
+
 mod onboarding_handlers;
-use onboarding_handlers::{handle_admin_get_onboarding, handle_admin_update_onboarding};
+use onboarding_handlers::{
+    handle_admin_get_onboarding, handle_admin_seed_demo, handle_admin_update_onboarding,
+};
 
 mod wave2_handlers;
 use wave2_handlers::{
@@ -151,6 +156,31 @@ use wave3_handlers::{
     handle_admin_upsert_sso_provider,
 };
 
+mod commerce_suite_handlers;
+mod customer_portal_handlers;
+mod wave4_vn_sea_handlers;
+mod wave5_roadmap_handlers;
+mod wave6_complete_handlers;
+use commerce_suite_handlers::*;
+use customer_portal_handlers::*;
+use wave4_vn_sea_handlers::{
+    handle_admin_apply_order_edit, handle_admin_cod_risk, handle_admin_convert_draft_order,
+    handle_admin_create_draft_order, handle_admin_create_order_exchange,
+    handle_admin_create_order_vietqr, handle_admin_dispatch_carrier_shipment,
+    handle_admin_get_ui_preferences, handle_admin_get_vietqr_config,
+    handle_admin_get_zalo_zns_config, handle_admin_list_carriers,
+    handle_admin_list_cod_reconciliations, handle_admin_list_draft_orders,
+    handle_admin_list_order_edits, handle_admin_list_order_exchanges,
+    handle_admin_list_workflow_runs, handle_admin_reconcile_cod, handle_admin_send_zalo_zns,
+    handle_admin_upsert_carrier, handle_admin_upsert_ui_preferences,
+    handle_admin_upsert_vietqr_config, handle_admin_upsert_zalo_zns_config,
+    handle_admin_vn_sea_catalog, handle_integration_carrier_webhook,
+    handle_integration_vietqr_webhook, handle_integration_vnpay_ipn,
+    handle_storefront_create_order_vietqr, handle_storefront_vn_sea_bootstrap,
+};
+use wave5_roadmap_handlers::*;
+use wave6_complete_handlers::*;
+
 mod market_access_handlers;
 mod readiness_handlers;
 pub mod readiness_service;
@@ -158,10 +188,11 @@ use market_access_handlers::{
     handle_admin_delete_product_restriction, handle_admin_evaluate_market_access,
     handle_admin_get_market_policy, handle_admin_list_market_audits,
     handle_admin_list_platform_readiness, handle_admin_list_product_restrictions,
-    handle_admin_mutate_platform_readiness_blocked, handle_admin_upsert_market_policy,
-    handle_admin_upsert_product_restriction, handle_geography_list_countries,
-    handle_geography_list_subdivisions, handle_storefront_evaluate_market_access,
-    handle_storefront_update_cart_destination, handle_storefront_validate_address,
+    handle_admin_mutate_platform_readiness_blocked, handle_admin_self_hosted_activate_markets,
+    handle_admin_upsert_market_policy, handle_admin_upsert_product_restriction,
+    handle_geography_list_countries, handle_geography_list_subdivisions,
+    handle_storefront_evaluate_market_access, handle_storefront_update_cart_destination,
+    handle_storefront_validate_address,
 };
 use readiness_handlers::{
     handle_admin_get_readiness_country, handle_admin_get_readiness_overview,
@@ -273,9 +304,43 @@ impl FromStr for AppEnvironment {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GovernanceMode {
+    EnterpriseStrict,
+    SelfHosted,
+}
+
+impl GovernanceMode {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::EnterpriseStrict => "enterprise_strict",
+            Self::SelfHosted => "self_hosted",
+        }
+    }
+}
+
+impl FromStr for GovernanceMode {
+    type Err = DomainError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "enterprise_strict" | "enterprise" | "strict" => Ok(Self::EnterpriseStrict),
+            "self_hosted" | "self-hosted" | "oss" => Ok(Self::SelfHosted),
+            other => Err(DomainError::Validation {
+                code: "INVALID_GOVERNANCE_MODE",
+                message: format!(
+                    "FERQORA_GOVERNANCE_MODE must be 'enterprise_strict' or 'self_hosted' (got '{other}')"
+                ),
+            }),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ApiConfig {
     pub env: AppEnvironment,
+    pub governance_mode: GovernanceMode,
     pub bind_addr: String,
     pub database_url: RedactedSecret,
     pub master_key: RedactedSecret,
@@ -292,12 +357,15 @@ pub struct ApiConfig {
     pub trust_proxy_headers: bool,
     pub run_migrations_on_startup: bool,
     pub otel_service_name: String,
+    pub public_demo_mode: bool,
+    pub demo_store_slug: String,
 }
 
 impl fmt::Debug for ApiConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ApiConfig")
             .field("env", &self.env)
+            .field("governance_mode", &self.governance_mode)
             .field("bind_addr", &self.bind_addr)
             .field("database_url", &self.database_url)
             .field("master_key", &self.master_key)
@@ -310,6 +378,8 @@ impl fmt::Debug for ApiConfig {
             .field("trust_proxy_headers", &self.trust_proxy_headers)
             .field("run_migrations_on_startup", &self.run_migrations_on_startup)
             .field("otel_service_name", &self.otel_service_name)
+            .field("public_demo_mode", &self.public_demo_mode)
+            .field("demo_store_slug", &self.demo_store_slug)
             .finish()
     }
 }
@@ -347,6 +417,12 @@ impl ApiConfig {
             .map(|s| AppEnvironment::from_str(s))
             .transpose()?
             .unwrap_or(AppEnvironment::Development);
+
+        let governance_mode = vars
+            .get("FERQORA_GOVERNANCE_MODE")
+            .map(|s| GovernanceMode::from_str(s))
+            .transpose()?
+            .unwrap_or(GovernanceMode::EnterpriseStrict);
 
         let bind_addr = vars
             .get("FERQORA_BIND_ADDR")
@@ -473,8 +549,19 @@ impl ApiConfig {
             .cloned()
             .unwrap_or_else(|| "ferqora-api".to_string());
 
+        let public_demo_mode = vars
+            .get("FERQORA_PUBLIC_DEMO_MODE")
+            .is_some_and(|v| v == "true" || v == "1");
+
+        let demo_store_slug = vars
+            .get("FERQORA_DEMO_STORE_SLUG")
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "kova-studio".to_string());
+
         let cfg = Self {
             env,
+            governance_mode,
             bind_addr,
             database_url,
             master_key,
@@ -500,6 +587,8 @@ impl ApiConfig {
             trust_proxy_headers,
             run_migrations_on_startup,
             otel_service_name,
+            public_demo_mode,
+            demo_store_slug,
         };
 
         cfg.db_pool_config().validate()?;
@@ -750,10 +839,14 @@ async fn security_and_telemetry_middleware(
         correlation_id = %correlation_id,
         client.ip = ?client_ip,
     );
-    let _enter = span.enter();
 
     let timeout_dur = Duration::from_millis(state.config.request_timeout_ms);
-    let mut response = match tokio::time::timeout(timeout_dur, next.run(req)).await {
+    let mut response = match tokio::time::timeout(
+        timeout_dur,
+        tracing::Instrument::instrument(next.run(req), span),
+    )
+    .await
+    {
         Ok(resp) => resp,
         Err(_) => HttpAppError {
             status: StatusCode::GATEWAY_TIMEOUT,
@@ -971,7 +1064,7 @@ impl GuestLookupRateLimiter {
 type AuthRateLimitBucketMap = HashMap<String, VecDeque<Instant>>;
 
 #[derive(Clone)]
-struct AdminAuthRateLimiter {
+pub(crate) struct AdminAuthRateLimiter {
     max_per_identity: usize,
     max_per_ip: usize,
     window: Duration,
@@ -988,7 +1081,11 @@ impl AdminAuthRateLimiter {
         }
     }
 
-    fn check_and_record(&self, identity_key: &str, trusted_client_ip: Option<&str>) -> bool {
+    pub(crate) fn check_and_record(
+        &self,
+        identity_key: &str,
+        trusted_client_ip: Option<&str>,
+    ) -> bool {
         let now = Instant::now();
         let mut guard = match self.buckets.lock() {
             Ok(g) => g,
@@ -1166,6 +1263,10 @@ pub fn build_api_router(state: ApiAppState) -> Router {
         .route(
             "/api/v1/admin/markets/platform-readiness/{country_code}",
             put(handle_admin_mutate_platform_readiness_blocked),
+        )
+        .route(
+            "/api/v1/admin/markets/self-hosted-activate",
+            post(handle_admin_self_hosted_activate_markets),
         )
         .route(
             "/api/v1/admin/markets/policy",
@@ -1421,7 +1522,17 @@ pub fn build_api_router(state: ApiAppState) -> Router {
         )
         .route(
             "/api/v1/admin/products/{product_id}",
-            get(handle_admin_get_product).patch(handle_admin_update_product),
+            get(handle_admin_get_product)
+                .patch(handle_admin_update_product)
+                .delete(handle_admin_delete_product),
+        )
+        .route(
+            "/api/v1/admin/products/{product_id}/variants",
+            post(handle_admin_create_product_variant),
+        )
+        .route(
+            "/api/v1/admin/products/{product_id}/variants/{variant_id}",
+            patch(handle_admin_update_product_variant).delete(handle_admin_delete_product_variant),
         )
         .route(
             "/api/v1/admin/products/{product_id}/media",
@@ -1568,6 +1679,10 @@ pub fn build_api_router(state: ApiAppState) -> Router {
             "/api/v1/admin/onboarding",
             get(handle_admin_get_onboarding).put(handle_admin_update_onboarding),
         )
+        .route(
+            "/api/v1/admin/onboarding/seed-demo",
+            post(handle_admin_seed_demo),
+        )
         // Wave 2: Community v1.1 (Theme Visual Editor, Inventory Routing, Gift Cards, Store Credit, Bulk Jobs, Analytics, Adapters)
         .route(
             "/api/v1/admin/themes/layouts/{page_key}",
@@ -1645,7 +1760,7 @@ pub fn build_api_router(state: ApiAppState) -> Router {
         )
         .route(
             "/api/v1/admin/b2b/quotes",
-            post(handle_admin_create_b2b_quote),
+            get(handle_admin_list_b2b_quotes).post(handle_admin_create_b2b_quote),
         )
         .route(
             "/api/v1/admin/b2b/quotes/{quote_id}/convert",
@@ -1669,11 +1784,11 @@ pub fn build_api_router(state: ApiAppState) -> Router {
         )
         .route(
             "/api/v1/admin/pos/registers",
-            post(handle_admin_create_pos_register),
+            get(handle_admin_list_pos_registers).post(handle_admin_create_pos_register),
         )
         .route(
             "/api/v1/admin/pos/shifts",
-            post(handle_admin_open_pos_shift),
+            get(handle_admin_list_pos_shifts).post(handle_admin_open_pos_shift),
         )
         .route(
             "/api/v1/admin/pos/shifts/{shift_id}/offline-sync",
@@ -1703,6 +1818,173 @@ pub fn build_api_router(state: ApiAppState) -> Router {
             "/api/v1/admin/enterprise/siem/audit-export",
             get(handle_admin_export_siem_audit),
         )
+        // Wave 4: VN/SEA Commerce, Bilingual UI Preferences, Post-Order Workflows, VietQR, COD, Carriers, Zalo ZNS & Durable Workflows
+        .route(
+            "/api/v1/admin/preferences/ui",
+            get(handle_admin_get_ui_preferences).put(handle_admin_upsert_ui_preferences),
+        )
+        .route(
+            "/api/v1/admin/vn-sea/catalog",
+            get(handle_admin_vn_sea_catalog),
+        )
+        .route(
+            "/api/v1/storefront/vn-sea/bootstrap",
+            get(handle_storefront_vn_sea_bootstrap),
+        )
+        .route(
+            "/api/v1/admin/draft-orders",
+            get(handle_admin_list_draft_orders).post(handle_admin_create_draft_order),
+        )
+        .route(
+            "/api/v1/admin/draft-orders/{draft_id}/convert",
+            post(handle_admin_convert_draft_order),
+        )
+        .route(
+            "/api/v1/admin/orders/{order_id}/edits",
+            get(handle_admin_list_order_edits).post(handle_admin_apply_order_edit),
+        )
+        .route(
+            "/api/v1/admin/orders/{order_id}/exchanges",
+            get(handle_admin_list_order_exchanges).post(handle_admin_create_order_exchange),
+        )
+        .route(
+            "/api/v1/admin/payments/vietqr/config",
+            get(handle_admin_get_vietqr_config).put(handle_admin_upsert_vietqr_config),
+        )
+        .route(
+            "/api/v1/admin/orders/{order_id}/vietqr",
+            post(handle_admin_create_order_vietqr),
+        )
+        .route(
+            "/api/v1/storefront/orders/{order_id}/vietqr",
+            post(handle_storefront_create_order_vietqr),
+        )
+        .route(
+            "/api/v1/integrations/vietqr/webhook/{store_id}",
+            post(handle_integration_vietqr_webhook),
+        )
+        .route(
+            "/api/v1/integrations/vnpay/ipn/{store_id}",
+            get(handle_integration_vnpay_ipn).post(handle_integration_vnpay_ipn),
+        )
+        .route(
+            "/api/v1/admin/cod/reconciliations",
+            get(handle_admin_list_cod_reconciliations),
+        )
+        .route(
+            "/api/v1/admin/cod/reconciliations/{order_id}",
+            put(handle_admin_reconcile_cod),
+        )
+        .route("/api/v1/admin/cod/risk", get(handle_admin_cod_risk))
+        .route(
+            "/api/v1/admin/shipping/carriers",
+            get(handle_admin_list_carriers),
+        )
+        .route(
+            "/api/v1/admin/shipping/carriers/{carrier_code}",
+            put(handle_admin_upsert_carrier),
+        )
+        .route(
+            "/api/v1/admin/orders/{order_id}/carrier-shipment",
+            post(handle_admin_dispatch_carrier_shipment),
+        )
+        .route(
+            "/api/v1/integrations/shipping/webhook/{carrier_code}/{store_id}",
+            post(handle_integration_carrier_webhook),
+        )
+        .route(
+            "/api/v1/admin/notifications/zalo-zns/config",
+            get(handle_admin_get_zalo_zns_config).put(handle_admin_upsert_zalo_zns_config),
+        )
+        .route(
+            "/api/v1/admin/notifications/zalo-zns/send",
+            post(handle_admin_send_zalo_zns),
+        )
+        .route(
+            "/api/v1/admin/workflows/runs",
+            get(handle_admin_list_workflow_runs),
+        )
+        // Wave 5: Roadmap Closure (VNPay Checkout URL, SEA QR, Labels, VN E-Invoice Live Connector, Marketplace 2-Way Sync, Declarative UI Widgets)
+        .route(
+            "/api/v1/storefront/orders/{order_id}/vnpay-url",
+            post(handle_storefront_create_vnpay_url),
+        )
+        .route(
+            "/api/v1/storefront/orders/{order_id}/sea-qr",
+            post(handle_storefront_create_sea_qr),
+        )
+        .route(
+            "/api/v1/admin/shipping/shipments/{shipment_id}/label",
+            get(handle_admin_render_shipping_label),
+        )
+        .route(
+            "/api/v1/admin/einvoices/vn-provider",
+            get(handle_admin_get_vn_einvoice_provider)
+                .put(handle_admin_upsert_vn_einvoice_provider),
+        )
+        .route(
+            "/api/v1/admin/einvoices/{einvoice_id}/transmit",
+            post(handle_admin_transmit_einvoice),
+        )
+        .route(
+            "/api/v1/admin/marketplace/channels",
+            get(handle_admin_list_marketplace_channels)
+                .put(handle_admin_upsert_marketplace_channel),
+        )
+        .route(
+            "/api/v1/admin/marketplace/sku-mappings",
+            put(handle_admin_upsert_marketplace_sku_mapping),
+        )
+        .route(
+            "/api/v1/admin/marketplace/channels/{channel}/push-inventory",
+            post(handle_admin_push_marketplace_inventory),
+        )
+        .route(
+            "/api/v1/integrations/marketplace/{channel}/{store_id}/webhook",
+            post(handle_integration_marketplace_webhook),
+        )
+        .route(
+            "/api/v1/admin/ui-widgets",
+            get(handle_admin_list_ui_widgets).put(handle_admin_upsert_ui_widget),
+        )
+        // Wave 6: Direct Media Upload, MoMo/ZaloPay Checkout & IPN, Enterprise OIDC SSO HTTP, Meilisearch Live Sync
+        .route("/api/v1/admin/media", get(handle_admin_list_media))
+        .route(
+            "/api/v1/admin/media/upload",
+            post(handle_admin_upload_media).layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route(
+            "/api/v1/storefront/media/{asset_id}",
+            get(handle_storefront_serve_media),
+        )
+        .route(
+            "/api/v1/storefront/orders/{order_id}/momo-url",
+            post(handle_storefront_create_momo_url),
+        )
+        .route(
+            "/api/v1/integrations/momo/ipn/{store_id}",
+            post(handle_integration_momo_ipn),
+        )
+        .route(
+            "/api/v1/storefront/orders/{order_id}/zalopay-url",
+            post(handle_storefront_create_zalopay_url),
+        )
+        .route(
+            "/api/v1/integrations/zalopay/callback/{store_id}",
+            post(handle_integration_zalopay_callback),
+        )
+        .route(
+            "/api/v1/admin/auth/sso/{store_id}/{slug}/authorize",
+            get(handle_admin_sso_authorize),
+        )
+        .route(
+            "/api/v1/admin/auth/sso/{store_id}/{slug}/callback",
+            post(handle_admin_sso_callback),
+        )
+        .route(
+            "/api/v1/admin/search/meilisearch/sync",
+            post(handle_admin_sync_meilisearch),
+        )
         .route(
             "/api/v1/admin/customers/{customer_id}/anonymize",
             post(handle_admin_anonymize_customer),
@@ -1728,10 +2010,233 @@ pub fn build_api_router(state: ApiAppState) -> Router {
             "/api/v1/admin/categories",
             get(handle_admin_list_categories).post(handle_admin_create_category),
         )
-        .route("/api/v1/admin/customers", get(handle_admin_list_customers))
+        .route(
+            "/api/v1/admin/categories/{category_id}",
+            patch(handle_admin_update_category).delete(handle_admin_delete_category),
+        )
+        .route(
+            "/api/v1/admin/customers",
+            get(handle_admin_list_customers).post(handle_admin_create_customer),
+        )
         .route(
             "/api/v1/admin/customers/{customer_id}",
-            get(handle_admin_get_customer),
+            get(handle_admin_get_customer).patch(handle_admin_update_customer),
+        )
+        .route(
+            "/api/v1/admin/customers/{customer_id}/addresses",
+            get(handle_admin_list_customer_addresses).post(handle_admin_create_customer_address),
+        )
+        .route(
+            "/api/v1/admin/customers/{customer_id}/addresses/{address_id}",
+            delete(handle_admin_delete_customer_address),
+        )
+        .route(
+            "/api/v1/admin/customers/{customer_id}/notes",
+            get(handle_admin_list_customer_notes).post(handle_admin_add_customer_note),
+        )
+        .route(
+            "/api/v1/admin/customers/{customer_id}/notes/{note_id}",
+            delete(handle_admin_delete_customer_note),
+        )
+        .route(
+            "/api/v1/admin/customer-groups",
+            get(handle_admin_list_customer_groups).post(handle_admin_create_customer_group),
+        )
+        .route(
+            "/api/v1/admin/customer-groups/{group_id}",
+            patch(handle_admin_update_customer_group).delete(handle_admin_delete_customer_group),
+        )
+        .route(
+            "/api/v1/admin/customer-groups/{group_id}/customers",
+            post(handle_admin_add_group_member),
+        )
+        .route(
+            "/api/v1/admin/customer-groups/{group_id}/customers/{customer_id}",
+            delete(handle_admin_remove_group_member),
+        )
+        // Storefront Customer Auth & Account Portal
+        .route(
+            "/api/v1/storefront/auth/register",
+            post(handle_storefront_auth_register),
+        )
+        .route(
+            "/api/v1/storefront/auth/login",
+            post(handle_storefront_auth_login),
+        )
+        .route(
+            "/api/v1/storefront/auth/logout",
+            post(handle_storefront_auth_logout),
+        )
+        .route(
+            "/api/v1/storefront/auth/forgot-password",
+            post(handle_storefront_auth_forgot_password),
+        )
+        .route(
+            "/api/v1/storefront/auth/reset-password",
+            post(handle_storefront_auth_reset_password),
+        )
+        .route(
+            "/api/v1/storefront/customers/me",
+            get(handle_storefront_customer_me).patch(handle_storefront_update_customer_me),
+        )
+        .route(
+            "/api/v1/storefront/customers/me/password",
+            post(handle_storefront_change_customer_password),
+        )
+        .route(
+            "/api/v1/storefront/customers/me/addresses",
+            get(handle_storefront_list_my_addresses).post(handle_storefront_create_my_address),
+        )
+        .route(
+            "/api/v1/storefront/customers/me/addresses/{address_id}",
+            patch(handle_storefront_update_my_address).delete(handle_storefront_delete_my_address),
+        )
+        .route(
+            "/api/v1/storefront/customers/me/orders",
+            get(handle_storefront_list_my_orders),
+        )
+        .route(
+            "/api/v1/storefront/customers/me/orders/{order_id}",
+            get(handle_storefront_get_my_order),
+        )
+        .route(
+            "/api/v1/storefront/customers/me/orders/{order_id}/cancel",
+            post(handle_storefront_cancel_my_order),
+        )
+        .route(
+            "/api/v1/storefront/customers/me/orders/{order_id}/return-request",
+            post(handle_storefront_request_my_return),
+        )
+        .route(
+            "/api/v1/storefront/customers/me/store-credit",
+            get(handle_storefront_my_store_credit),
+        )
+        .route(
+            "/api/v1/storefront/customers/me/wishlist",
+            get(handle_storefront_list_my_wishlist).post(handle_storefront_add_my_wishlist),
+        )
+        .route(
+            "/api/v1/storefront/customers/me/wishlist/{product_id}",
+            delete(handle_storefront_remove_my_wishlist),
+        )
+        .route(
+            "/api/v1/storefront/carts/{cart_id}/transfer",
+            post(handle_storefront_transfer_cart),
+        )
+        // Core Commerce Platform Suite Routes (Channels, API Keys, Team/RBAC, Collections, Campaigns, Claims/Notes/Timeline, Transfers, CMS, Gift Card Lookup)
+        .route(
+            "/api/v1/admin/auth/demo-status",
+            get(handle_admin_demo_status),
+        )
+        .route(
+            "/api/v1/admin/auth/demo-login",
+            post(handle_admin_demo_login),
+        )
+        .route(
+            "/api/v1/admin/sales-channels",
+            get(handle_admin_list_sales_channels).post(handle_admin_create_sales_channel),
+        )
+        .route(
+            "/api/v1/admin/sales-channels/{channel_id}",
+            patch(handle_admin_update_sales_channel),
+        )
+        .route(
+            "/api/v1/admin/sales-channels/{channel_id}/products",
+            post(handle_admin_assign_channel_products),
+        )
+        .route(
+            "/api/v1/admin/api-keys",
+            get(handle_admin_list_api_keys).post(handle_admin_create_api_key),
+        )
+        .route(
+            "/api/v1/admin/api-keys/{key_id}",
+            delete(handle_admin_revoke_api_key),
+        )
+        .route("/api/v1/admin/users", get(handle_admin_list_users))
+        .route(
+            "/api/v1/admin/users/{user_id}",
+            patch(handle_admin_update_user),
+        )
+        .route("/api/v1/admin/roles", get(handle_admin_list_roles))
+        .route(
+            "/api/v1/admin/invites",
+            get(handle_admin_list_invites).post(handle_admin_create_invite),
+        )
+        .route(
+            "/api/v1/admin/invites/{invite_id}",
+            delete(handle_admin_revoke_invite),
+        )
+        .route(
+            "/api/v1/admin/auth/sessions",
+            get(handle_admin_list_sessions),
+        )
+        .route(
+            "/api/v1/admin/auth/sessions/{session_id}",
+            delete(handle_admin_revoke_session),
+        )
+        .route(
+            "/api/v1/admin/collections",
+            get(handle_admin_list_collections).post(handle_admin_create_collection),
+        )
+        .route(
+            "/api/v1/admin/collections/{collection_id}",
+            patch(handle_admin_update_collection).delete(handle_admin_delete_collection),
+        )
+        .route(
+            "/api/v1/storefront/collections",
+            get(handle_storefront_list_collections),
+        )
+        .route(
+            "/api/v1/admin/campaigns",
+            get(handle_admin_list_campaigns).post(handle_admin_create_campaign),
+        )
+        .route(
+            "/api/v1/admin/price-lists/{list_id}",
+            patch(handle_admin_update_price_list).delete(handle_admin_delete_price_list),
+        )
+        .route(
+            "/api/v1/admin/orders/{order_id}/claims",
+            get(handle_admin_list_order_claims).post(handle_admin_create_order_claim),
+        )
+        .route(
+            "/api/v1/admin/orders/{order_id}/notes",
+            get(handle_admin_list_order_notes).post(handle_admin_add_order_note),
+        )
+        .route(
+            "/api/v1/admin/orders/{order_id}/timeline",
+            get(handle_admin_order_timeline),
+        )
+        .route(
+            "/api/v1/admin/draft-orders/{draft_id}",
+            delete(handle_admin_delete_draft_order),
+        )
+        .route(
+            "/api/v1/admin/inventory/transfers",
+            get(handle_admin_list_inventory_transfers).post(handle_admin_create_inventory_transfer),
+        )
+        .route(
+            "/api/v1/admin/shipping/profiles",
+            get(handle_admin_list_shipping_profiles).post(handle_admin_create_shipping_profile),
+        )
+        .route(
+            "/api/v1/admin/content/pages",
+            get(handle_admin_list_cms_pages).put(handle_admin_upsert_cms_page),
+        )
+        .route(
+            "/api/v1/admin/content/pages/{page_id}",
+            delete(handle_admin_delete_cms_page),
+        )
+        .route(
+            "/api/v1/storefront/pages",
+            get(handle_storefront_list_pages),
+        )
+        .route(
+            "/api/v1/storefront/pages/{handle}",
+            get(handle_storefront_get_page),
+        )
+        .route(
+            "/api/v1/storefront/gift-cards/lookup",
+            post(handle_storefront_gift_card_lookup),
         )
         .route(
             "/api/v1/admin/themes",
@@ -2039,6 +2544,27 @@ fn require_step_up_header(
         ));
     }
     Ok(())
+}
+
+fn require_verified_step_up_session(
+    principal: &PrincipalContext,
+    request_id: RequestId,
+    action_desc: &str,
+) -> Result<(), HttpAppError> {
+    let now = Utc::now();
+    match principal {
+        PrincipalContext::StaffSession {
+            step_up_verified_until: Some(until),
+            ..
+        } if *until > now => Ok(()),
+        _ => Err(HttpAppError::from_domain(
+            DomainError::Forbidden {
+                code: "STEP_UP_MFA_REQUIRED",
+                message: format!("{action_desc} requires a freshly verified step-up MFA session"),
+            },
+            request_id,
+        )),
+    }
 }
 
 fn extract_idempotency_key(headers: &HeaderMap) -> Result<String, DomainError> {

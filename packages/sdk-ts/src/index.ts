@@ -1174,13 +1174,38 @@ export interface PlatformCountryReadinessItem {
   readonly updated_at: string;
 }
 
+export type GovernanceMode = 'enterprise_strict' | 'self_hosted';
+
 export interface PlatformReadinessSummary {
+  readonly governance_mode?: GovernanceMode;
   readonly total_countries: number;
   readonly supported_count: number;
   readonly conditional_count: number;
   readonly pending_review_count: number;
   readonly blocked_count: number;
   readonly items: readonly PlatformCountryReadinessItem[];
+}
+
+export interface SelfHostedMarketActivateInput {
+  readonly mode: 'all_non_sanctioned' | 'selected';
+  readonly country_codes?: readonly string[];
+  readonly acknowledge_legal_responsibility: boolean;
+  readonly default_tax_rate_bps?: number;
+  readonly ensure_fallback_shipping?: boolean;
+  readonly fallback_shipping_minor?: number | null;
+}
+
+export interface SelfHostedMarketActivateReport {
+  readonly store_id: string;
+  readonly mode: string;
+  readonly governance_mode: GovernanceMode;
+  readonly total_target_countries: number;
+  readonly activated_countries_count: number;
+  readonly already_supported_count: number;
+  readonly tax_jurisdictions_configured: number;
+  readonly tax_rules_created: number;
+  readonly fallback_shipping_created: boolean;
+  readonly default_tax_rate_bps: number;
 }
 
 export interface MarketAccessDecision {
@@ -2232,6 +2257,7 @@ export interface FerqoraClientConfig {
   readonly cartToken?: string;
   readonly bearerToken?: string;
   readonly fetchImpl?: typeof fetch;
+  readonly timeoutMs?: number;
 }
 
 export interface ManualPaymentConfirmRequest {
@@ -2268,6 +2294,7 @@ export class FerqoraClient {
   private readonly cartToken: string | undefined;
   private readonly bearerToken: string | undefined;
   private readonly fetchFn: typeof fetch;
+  private readonly timeoutMs: number;
 
   constructor(config: FerqoraClientConfig) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, '');
@@ -2275,6 +2302,10 @@ export class FerqoraClient {
     this.cartToken = config.cartToken;
     this.bearerToken = config.bearerToken;
     this.fetchFn = config.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+    this.timeoutMs =
+      typeof config.timeoutMs === 'number' && Number.isFinite(config.timeoutMs) && config.timeoutMs > 0
+        ? config.timeoutMs
+        : 15_000;
   }
 
   private async request<T>(
@@ -2321,22 +2352,67 @@ export class FerqoraClient {
       headers['Content-Type'] = 'application/json';
     }
 
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer =
+      controller !== null
+        ? setTimeout(() => {
+            controller.abort();
+          }, this.timeoutMs)
+        : null;
+
     const init: RequestInit = {
       method,
       headers,
+      ...(controller ? { signal: controller.signal } : {}),
     };
     if (options?.body !== undefined) {
       init.body = JSON.stringify(options.body);
     }
 
-    const res = await this.fetchFn(`${this.baseUrl}${path}`, init);
+    let res: Response;
+    try {
+      res = await this.fetchFn(`${this.baseUrl}${path}`, init);
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+
     if (res.status === 204) {
       return undefined as T;
     }
-    const payload = (await res.json()) as unknown;
+
+    let payload: unknown;
+    const rawText = typeof res.text === 'function' ? await res.text() : JSON.stringify(await res.json());
+    if (rawText.trim().length === 0) {
+      payload = null;
+    } else {
+      try {
+        payload = JSON.parse(rawText) as unknown;
+      } catch {
+        if (!res.ok) {
+          throw new FerqoraApiError(res.status, {
+            code: `HTTP_${res.status}`,
+            message: res.statusText || `Upstream returned HTTP ${res.status}`,
+            request_id: res.headers?.get?.('x-request-id') ?? 'unknown',
+          });
+        }
+        throw new FerqoraApiError(res.status, {
+          code: 'INVALID_JSON_RESPONSE',
+          message: 'API returned malformed JSON response',
+          request_id: res.headers?.get?.('x-request-id') ?? 'unknown',
+        });
+      }
+    }
 
     if (!res.ok) {
-      throw new FerqoraApiError(res.status, payload as ApiError);
+      const apiErr: ApiError =
+        payload && typeof payload === 'object' && 'code' in payload && 'message' in payload
+          ? (payload as ApiError)
+          : {
+              code: `HTTP_${res.status}`,
+              message: res.statusText || `Request failed with HTTP ${res.status}`,
+              request_id: res.headers?.get?.('x-request-id') ?? 'unknown',
+            };
+      throw new FerqoraApiError(res.status, apiErr);
     }
     return payload as T;
   }
@@ -2587,6 +2663,315 @@ export class FerqoraClient {
     return this.request<AdminOnboardingStatusView>('PUT', '/admin/onboarding', { body });
   }
 
+  public adminSeedDemoStore(body?: AdminSeedDemoRequest): Promise<AdminSeedDemoResponse> {
+    return this.request<AdminSeedDemoResponse>('POST', '/admin/onboarding/seed-demo', {
+      body: body ?? {},
+    });
+  }
+
+  // Wave 4: VN/SEA Commerce, Bilingual Preferences, Draft Orders, Order Edits/Exchanges, VietQR, COD, Carriers, Zalo ZNS & Workflows
+  public adminGetUiPreferences(): Promise<StoreUiPreferencesView> {
+    return this.request<StoreUiPreferencesView>('GET', '/admin/preferences/ui');
+  }
+
+  public adminUpsertUiPreferences(
+    body: UpsertStoreUiPreferencesInput
+  ): Promise<StoreUiPreferencesView> {
+    return this.request<StoreUiPreferencesView>('PUT', '/admin/preferences/ui', { body });
+  }
+
+  public adminGetVnSeaCatalog(): Promise<AdminVnSeaCatalogResponse> {
+    return this.request<AdminVnSeaCatalogResponse>('GET', '/admin/vn-sea/catalog');
+  }
+
+  public storefrontGetVnSeaBootstrap(): Promise<StorefrontVnSeaBootstrapResponse> {
+    return this.request<StorefrontVnSeaBootstrapResponse>('GET', '/storefront/vn-sea/bootstrap');
+  }
+
+  public adminListDraftOrders(limit = 50): Promise<{ readonly items: readonly DraftOrderView[] }> {
+    return this.request<{ readonly items: readonly DraftOrderView[] }>(
+      'GET',
+      `/admin/draft-orders?limit=${limit}`
+    );
+  }
+
+  public adminCreateDraftOrder(body: CreateDraftOrderInput): Promise<DraftOrderView> {
+    return this.request<DraftOrderView>('POST', '/admin/draft-orders', { body });
+  }
+
+  public adminConvertDraftOrder(draftId: string): Promise<DraftOrderView> {
+    return this.request<DraftOrderView>(
+      'POST',
+      `/admin/draft-orders/${encodeURIComponent(draftId)}/convert`
+    );
+  }
+
+  public adminListOrderEdits(orderId: string): Promise<{ readonly items: readonly OrderEditView[] }> {
+    return this.request<{ readonly items: readonly OrderEditView[] }>(
+      'GET',
+      `/admin/orders/${encodeURIComponent(orderId)}/edits`
+    );
+  }
+
+  public adminApplyOrderEdit(orderId: string, body: ApplyOrderEditInput): Promise<OrderEditView> {
+    return this.request<OrderEditView>(
+      'POST',
+      `/admin/orders/${encodeURIComponent(orderId)}/edits`,
+      { body }
+    );
+  }
+
+  public adminListOrderExchanges(
+    orderId: string
+  ): Promise<{ readonly items: readonly OrderExchangeView[] }> {
+    return this.request<{ readonly items: readonly OrderExchangeView[] }>(
+      'GET',
+      `/admin/orders/${encodeURIComponent(orderId)}/exchanges`
+    );
+  }
+
+  public adminCreateOrderExchange(
+    orderId: string,
+    body: CreateOrderExchangeInput
+  ): Promise<OrderExchangeView> {
+    return this.request<OrderExchangeView>(
+      'POST',
+      `/admin/orders/${encodeURIComponent(orderId)}/exchanges`,
+      { body }
+    );
+  }
+
+  public adminGetVietQrConfig(): Promise<{
+    readonly config: VietQrConfigView | null;
+    readonly banks: readonly VnBankInfo[];
+  }> {
+    return this.request('GET', '/admin/payments/vietqr/config');
+  }
+
+  public adminUpsertVietQrConfig(
+    body: UpsertVietQrConfigInput,
+    stepUpHeader?: string
+  ): Promise<VietQrConfigView> {
+    return this.request<VietQrConfigView>('PUT', '/admin/payments/vietqr/config', {
+      body,
+      ...(stepUpHeader ? { stepUpVerified: stepUpHeader } : {}),
+    });
+  }
+
+  public adminCreateOrderVietQr(orderId: string): Promise<VietQrIntentView> {
+    return this.request<VietQrIntentView>(
+      'POST',
+      `/admin/orders/${encodeURIComponent(orderId)}/vietqr`
+    );
+  }
+
+  public storefrontCreateOrderVietQr(orderId: string): Promise<VietQrIntentView> {
+    return this.request<VietQrIntentView>(
+      'POST',
+      `/storefront/orders/${encodeURIComponent(orderId)}/vietqr`
+    );
+  }
+
+  public adminListCodReconciliations(
+    limit = 50
+  ): Promise<{ readonly items: readonly CodReconciliationView[] }> {
+    return this.request('GET', `/admin/cod/reconciliations?limit=${limit}`);
+  }
+
+  public adminReconcileCod(
+    orderId: string,
+    body: ReconcileCodInput
+  ): Promise<CodReconciliationView> {
+    return this.request<CodReconciliationView>(
+      'PUT',
+      `/admin/cod/reconciliations/${encodeURIComponent(orderId)}`,
+      { body }
+    );
+  }
+
+  public adminEvaluateCodRisk(email: string): Promise<CustomerCodRiskView> {
+    return this.request<CustomerCodRiskView>(
+      'GET',
+      `/admin/cod/risk?email=${encodeURIComponent(email)}`
+    );
+  }
+
+  public adminListShippingCarriers(): Promise<{ readonly items: readonly CarrierConfigView[] }> {
+    return this.request('GET', '/admin/shipping/carriers');
+  }
+
+  public adminUpsertShippingCarrier(
+    carrierCode: string,
+    body: UpsertCarrierConfigInput,
+    stepUpHeader?: string
+  ): Promise<CarrierConfigView> {
+    return this.request<CarrierConfigView>(
+      'PUT',
+      `/admin/shipping/carriers/${encodeURIComponent(carrierCode)}`,
+      {
+        body,
+        ...(stepUpHeader ? { stepUpVerified: stepUpHeader } : {}),
+      }
+    );
+  }
+
+  public adminDispatchCarrierShipment(
+    orderId: string,
+    body: DispatchCarrierShipmentInput
+  ): Promise<CarrierShipmentView> {
+    return this.request<CarrierShipmentView>(
+      'POST',
+      `/admin/orders/${encodeURIComponent(orderId)}/carrier-shipment`,
+      { body }
+    );
+  }
+
+  public adminGetZaloZnsConfig(): Promise<{ readonly config: ZaloZnsConfigView | null }> {
+    return this.request('GET', '/admin/notifications/zalo-zns/config');
+  }
+
+  public adminUpsertZaloZnsConfig(
+    body: UpsertZaloZnsConfigInput,
+    stepUpHeader?: string
+  ): Promise<ZaloZnsConfigView> {
+    return this.request<ZaloZnsConfigView>('PUT', '/admin/notifications/zalo-zns/config', {
+      body,
+      ...(stepUpHeader ? { stepUpVerified: stepUpHeader } : {}),
+    });
+  }
+
+  public adminSendZaloZns(body: SendZaloZnsInput): Promise<ZaloZnsDeliveryView> {
+    return this.request<ZaloZnsDeliveryView>('POST', '/admin/notifications/zalo-zns/send', {
+      body,
+    });
+  }
+
+  public adminListWorkflowRuns(
+    limit = 50
+  ): Promise<{ readonly items: readonly WorkflowRunView[] }> {
+    return this.request('GET', `/admin/workflows/runs?limit=${limit}`);
+  }
+
+  public storefrontCreateVnpayUrl(
+    orderId: string,
+    input: { readonly return_url: string; readonly locale?: string }
+  ): Promise<VnpayCheckoutUrlView> {
+    return this.request('POST', `/storefront/orders/${encodeURIComponent(orderId)}/vnpay-url`, {
+      body: input,
+    });
+  }
+
+  public storefrontCreateSeaQr(
+    orderId: string,
+    input: { readonly country_code: string; readonly merchant_proxy_id: string }
+  ): Promise<SeaQrPayloadView> {
+    return this.request('POST', `/storefront/orders/${encodeURIComponent(orderId)}/sea-qr`, {
+      body: input,
+    });
+  }
+
+  public adminGetVnEinvoiceProvider(): Promise<{
+    readonly config: VnEinvoiceProviderConfigView | null;
+  }> {
+    return this.request('GET', '/admin/einvoices/vn-provider');
+  }
+
+  public adminUpsertVnEinvoiceProvider(
+    input: UpsertVnEinvoiceProviderInput,
+    stepUpCode: string
+  ): Promise<VnEinvoiceProviderConfigView> {
+    return this.request('PUT', '/admin/einvoices/vn-provider', {
+      body: input,
+      stepUpVerified: stepUpCode,
+    });
+  }
+
+  public adminTransmitEinvoice(einvoiceId: string): Promise<VnEinvoiceTransmitResult> {
+    return this.request('POST', `/admin/einvoices/${encodeURIComponent(einvoiceId)}/transmit`);
+  }
+
+  public adminListMarketplaceChannels(): Promise<{
+    readonly items: readonly MarketplaceChannelView[];
+  }> {
+    return this.request('GET', '/admin/marketplace/channels');
+  }
+
+  public adminUpsertMarketplaceChannel(
+    input: UpsertMarketplaceChannelInput,
+    stepUpCode: string
+  ): Promise<MarketplaceChannelView> {
+    return this.request('PUT', '/admin/marketplace/channels', {
+      body: input,
+      stepUpVerified: stepUpCode,
+    });
+  }
+
+  public adminUpsertMarketplaceSkuMapping(
+    input: UpsertMarketplaceSkuMappingInput
+  ): Promise<MarketplaceSkuMappingView> {
+    return this.request('PUT', '/admin/marketplace/sku-mappings', { body: input });
+  }
+
+  public adminPushMarketplaceInventory(channel: string): Promise<MarketplaceStockPushResult> {
+    return this.request(
+      'POST',
+      `/admin/marketplace/channels/${encodeURIComponent(channel)}/push-inventory`
+    );
+  }
+
+  public adminListUiWidgets(
+    slot?: string
+  ): Promise<{ readonly items: readonly AdminUiWidgetView[] }> {
+    const qs = slot ? `?slot=${encodeURIComponent(slot)}` : '';
+    return this.request('GET', `/admin/ui-widgets${qs}`);
+  }
+
+  public adminUpsertUiWidget(input: UpsertAdminUiWidgetInput): Promise<AdminUiWidgetView> {
+    return this.request('PUT', '/admin/ui-widgets', { body: input });
+  }
+
+  public adminListMedia(): Promise<{ readonly items: readonly MediaAssetView[] }> {
+    return this.request('GET', '/admin/media');
+  }
+
+  public adminUploadMedia(input: {
+    readonly filename: string;
+    readonly content_base64: string;
+  }): Promise<MediaAssetView> {
+    return this.request('POST', '/admin/media/upload', { body: input });
+  }
+
+  public storefrontCreateMomoUrl(
+    orderId: string,
+    input: { readonly return_url: string; readonly ipn_url: string }
+  ): Promise<{ readonly result_code: number; readonly message: string; readonly pay_url: string }> {
+    return this.request('POST', `/storefront/orders/${encodeURIComponent(orderId)}/momo-url`, {
+      body: input,
+    });
+  }
+
+  public storefrontCreateZaloPayUrl(
+    orderId: string,
+    input: { readonly return_url: string; readonly ipn_url: string }
+  ): Promise<{
+    readonly return_code: number;
+    readonly return_message: string;
+    readonly order_url: string;
+    readonly zp_trans_token: string;
+  }> {
+    return this.request('POST', `/storefront/orders/${encodeURIComponent(orderId)}/zalopay-url`, {
+      body: input,
+    });
+  }
+
+  public adminSyncMeilisearch(): Promise<{
+    readonly index_uid: string;
+    readonly indexed_documents: number;
+    readonly task: Record<string, unknown>;
+  }> {
+    return this.request('POST', '/admin/search/meilisearch/sync');
+  }
+
   public getStorefrontThemeLayout(pageKey: string): Promise<StorefrontPublishedLayoutView> {
     return this.request<StorefrontPublishedLayoutView>(
       'GET',
@@ -2616,6 +3001,15 @@ export class FerqoraClient {
     return this.request<ThemePageLayoutView>(
       'POST',
       `/admin/themes/layouts/${encodeURIComponent(pageKey)}/publish`
+    );
+  }
+
+  public adminListThemeLayoutRevisions(
+    pageKey: string
+  ): Promise<{ readonly items: readonly ThemeLayoutRevisionView[] }> {
+    return this.request<{ readonly items: readonly ThemeLayoutRevisionView[] }>(
+      'GET',
+      `/admin/themes/layouts/${encodeURIComponent(pageKey)}/revisions`
     );
   }
 
@@ -3954,6 +4348,18 @@ export class FerqoraClient {
     );
   }
 
+  public adminSelfHostedActivateMarkets(
+    body: SelfHostedMarketActivateInput,
+    stepUpVerified: string
+  ): Promise<SelfHostedMarketActivateReport> {
+    for (const c of body.country_codes ?? []) assertValidCountryCode(c);
+    return this.request<SelfHostedMarketActivateReport>(
+      'POST',
+      '/admin/markets/self-hosted-activate',
+      { body, stepUpVerified }
+    );
+  }
+
   public adminGetMerchantMarketPolicy(): Promise<{
     readonly configured: boolean;
     readonly policy: MerchantSalesRegionPolicy | null;
@@ -4647,6 +5053,955 @@ export class FerqoraClient {
       })}`
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Storefront Customer Auth & Account Portal
+  // ---------------------------------------------------------------------------
+
+  public storefrontRegisterCustomer(
+    body: StorefrontRegisterCustomerInput
+  ): Promise<CustomerAuthResponse> {
+    return this.request<CustomerAuthResponse>('POST', '/storefront/auth/register', { body });
+  }
+
+  public storefrontLoginCustomer(
+    body: StorefrontLoginCustomerInput
+  ): Promise<CustomerAuthResponse> {
+    return this.request<CustomerAuthResponse>('POST', '/storefront/auth/login', { body });
+  }
+
+  public storefrontLogoutCustomer(customerToken: string): Promise<void> {
+    return this.request<void>('POST', '/storefront/auth/logout', { bearerToken: customerToken });
+  }
+
+  public storefrontForgotPassword(email: string): Promise<{ readonly accepted: boolean; readonly message: string }> {
+    return this.request('POST', '/storefront/auth/forgot-password', { body: { email } });
+  }
+
+  public storefrontResetPassword(body: {
+    readonly token: string;
+    readonly new_password: string;
+  }): Promise<{ readonly reset: boolean }> {
+    return this.request('POST', '/storefront/auth/reset-password', { body });
+  }
+
+  public storefrontGetCustomerMe(customerToken: string): Promise<CustomerProfileView> {
+    return this.request<CustomerProfileView>('GET', '/storefront/customers/me', {
+      bearerToken: customerToken,
+    });
+  }
+
+  public storefrontUpdateCustomerMe(
+    customerToken: string,
+    body: {
+      readonly first_name?: string;
+      readonly last_name?: string;
+      readonly phone?: string;
+      readonly locale?: string;
+    }
+  ): Promise<CustomerProfileView> {
+    return this.request<CustomerProfileView>('PATCH', '/storefront/customers/me', {
+      body,
+      bearerToken: customerToken,
+    });
+  }
+
+  public storefrontChangeCustomerPassword(
+    customerToken: string,
+    body: { readonly current_password: string; readonly new_password: string }
+  ): Promise<{ readonly updated: boolean }> {
+    return this.request('POST', '/storefront/customers/me/password', {
+      body,
+      bearerToken: customerToken,
+    });
+  }
+
+  public storefrontListMyAddresses(
+    customerToken: string
+  ): Promise<{ readonly items: readonly CustomerAddressView[] }> {
+    return this.request('GET', '/storefront/customers/me/addresses', {
+      bearerToken: customerToken,
+    });
+  }
+
+  public storefrontCreateMyAddress(
+    customerToken: string,
+    body: UpsertCustomerAddressInput
+  ): Promise<CustomerAddressView> {
+    return this.request('POST', '/storefront/customers/me/addresses', {
+      body,
+      bearerToken: customerToken,
+    });
+  }
+
+  public storefrontUpdateMyAddress(
+    customerToken: string,
+    addressId: string,
+    body: UpsertCustomerAddressInput
+  ): Promise<CustomerAddressView> {
+    return this.request(
+      'PATCH',
+      `/storefront/customers/me/addresses/${encodeURIComponent(addressId)}`,
+      { body, bearerToken: customerToken }
+    );
+  }
+
+  public storefrontDeleteMyAddress(customerToken: string, addressId: string): Promise<void> {
+    return this.request(
+      'DELETE',
+      `/storefront/customers/me/addresses/${encodeURIComponent(addressId)}`,
+      { bearerToken: customerToken }
+    );
+  }
+
+  public storefrontListMyOrders(
+    customerToken: string
+  ): Promise<{ readonly items: readonly Order[] }> {
+    return this.request('GET', '/storefront/customers/me/orders', {
+      bearerToken: customerToken,
+    });
+  }
+
+  public storefrontGetMyOrder(
+    customerToken: string,
+    orderId: string
+  ): Promise<Order & { readonly shipments?: readonly { readonly id: string; readonly carrier: string; readonly tracking_number: string; readonly status: string; readonly tracking_url?: string | null }[] }> {
+    return this.request(
+      'GET',
+      `/storefront/customers/me/orders/${encodeURIComponent(orderId)}`,
+      { bearerToken: customerToken }
+    );
+  }
+
+  public storefrontCancelMyOrder(
+    customerToken: string,
+    orderId: string,
+    reason?: string
+  ): Promise<Order> {
+    return this.request(
+      'POST',
+      `/storefront/customers/me/orders/${encodeURIComponent(orderId)}/cancel`,
+      { body: { reason }, bearerToken: customerToken }
+    );
+  }
+
+  public storefrontRequestMyReturn(
+    customerToken: string,
+    orderId: string,
+    body: {
+      readonly reason: string;
+      readonly lines: readonly { readonly order_line_id: string; readonly quantity: number }[];
+    }
+  ): Promise<Record<string, unknown>> {
+    return this.request(
+      'POST',
+      `/storefront/customers/me/orders/${encodeURIComponent(orderId)}/return-request`,
+      { body, bearerToken: customerToken }
+    );
+  }
+
+  public storefrontGetMyStoreCredit(
+    customerToken: string,
+    currency?: CurrencyCode
+  ): Promise<CustomerStoreCreditView> {
+    return this.request(
+      'GET',
+      `/storefront/customers/me/store-credit${this.buildQuery({ currency })}`,
+      { bearerToken: customerToken }
+    );
+  }
+
+  public storefrontListMyWishlist(
+    customerToken: string
+  ): Promise<{ readonly items: readonly CustomerWishlistItemView[] }> {
+    return this.request('GET', '/storefront/customers/me/wishlist', {
+      bearerToken: customerToken,
+    });
+  }
+
+  public storefrontAddMyWishlist(
+    customerToken: string,
+    body: { readonly product_id: string; readonly variant_id?: string | null }
+  ): Promise<{ readonly id: string; readonly product_id: string }> {
+    return this.request('POST', '/storefront/customers/me/wishlist', {
+      body,
+      bearerToken: customerToken,
+    });
+  }
+
+  public storefrontRemoveMyWishlist(customerToken: string, productId: string): Promise<void> {
+    return this.request(
+      'DELETE',
+      `/storefront/customers/me/wishlist/${encodeURIComponent(productId)}`,
+      { bearerToken: customerToken }
+    );
+  }
+
+  public storefrontTransferCart(
+    cartId: string,
+    cartToken: string,
+    customerToken: string
+  ): Promise<{ readonly cart_id: string; readonly customer_id: string; readonly transferred: boolean }> {
+    return this.request(
+      'POST',
+      `/storefront/carts/${encodeURIComponent(cartId)}/transfer`,
+      { cartToken, bearerToken: customerToken }
+    );
+  }
+
+  public storefrontListCollections(): Promise<{ readonly items: readonly ProductCollectionView[] }> {
+    return this.request('GET', '/storefront/collections');
+  }
+
+  public storefrontListPages(): Promise<{ readonly items: readonly StorefrontCmsPageSummary[] }> {
+    return this.request('GET', '/storefront/pages');
+  }
+
+  public storefrontGetPage(handle: string): Promise<StorefrontCmsPageView> {
+    return this.request('GET', `/storefront/pages/${encodeURIComponent(handle)}`);
+  }
+
+  public storefrontLookupGiftCard(code: string): Promise<StorefrontGiftCardBalanceView> {
+    return this.request('POST', '/storefront/gift-cards/lookup', { body: { code } });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Admin Customer CRM, Groups & Store Credit
+  // ---------------------------------------------------------------------------
+
+  public adminCreateCustomer(body: {
+    readonly email: string;
+    readonly first_name?: string;
+    readonly last_name?: string;
+    readonly phone?: string;
+    readonly locale?: string;
+    readonly password?: string;
+    readonly tags?: readonly string[];
+  }): Promise<CustomerProfileView> {
+    return this.request('POST', '/admin/customers', { body });
+  }
+
+  public adminUpdateCustomer(
+    customerId: string,
+    body: {
+      readonly first_name?: string;
+      readonly last_name?: string;
+      readonly phone?: string;
+      readonly locale?: string;
+      readonly status?: 'active' | 'disabled';
+      readonly tags?: readonly string[];
+    }
+  ): Promise<CustomerProfileView> {
+    return this.request('PATCH', `/admin/customers/${encodeURIComponent(customerId)}`, { body });
+  }
+
+  public adminGetCustomerStoreCredit(
+    customerId: string,
+    currency?: CurrencyCode
+  ): Promise<CustomerStoreCreditView> {
+    return this.request(
+      'GET',
+      `/admin/customers/${encodeURIComponent(customerId)}/store-credit${this.buildQuery({ currency })}`
+    );
+  }
+
+  public adminRecordCustomerStoreCredit(
+    customerId: string,
+    body: {
+      readonly entry_kind: 'grant' | 'redeem' | 'refund_credit' | 'expire' | 'adjustment';
+      readonly currency: CurrencyCode;
+      readonly amount_delta_minor: number;
+      readonly idempotency_key: string;
+      readonly note?: string;
+    },
+    stepUpVerified = 'true'
+  ): Promise<Record<string, unknown>> {
+    return this.request(
+      'POST',
+      `/admin/customers/${encodeURIComponent(customerId)}/store-credit`,
+      { body, stepUpVerified }
+    );
+  }
+
+  public adminListCustomerAddresses(
+    customerId: string
+  ): Promise<{ readonly items: readonly CustomerAddressView[] }> {
+    return this.request('GET', `/admin/customers/${encodeURIComponent(customerId)}/addresses`);
+  }
+
+  public adminCreateCustomerAddress(
+    customerId: string,
+    body: UpsertCustomerAddressInput
+  ): Promise<CustomerAddressView> {
+    return this.request('POST', `/admin/customers/${encodeURIComponent(customerId)}/addresses`, {
+      body,
+    });
+  }
+
+  public adminDeleteCustomerAddress(customerId: string, addressId: string): Promise<void> {
+    return this.request(
+      'DELETE',
+      `/admin/customers/${encodeURIComponent(customerId)}/addresses/${encodeURIComponent(addressId)}`
+    );
+  }
+
+  public adminListCustomerNotes(
+    customerId: string
+  ): Promise<{ readonly items: readonly CustomerNoteView[] }> {
+    return this.request('GET', `/admin/customers/${encodeURIComponent(customerId)}/notes`);
+  }
+
+  public adminAddCustomerNote(customerId: string, body: string): Promise<CustomerNoteView> {
+    return this.request('POST', `/admin/customers/${encodeURIComponent(customerId)}/notes`, {
+      body: { body },
+    });
+  }
+
+  public adminDeleteCustomerNote(customerId: string, noteId: string): Promise<void> {
+    return this.request(
+      'DELETE',
+      `/admin/customers/${encodeURIComponent(customerId)}/notes/${encodeURIComponent(noteId)}`
+    );
+  }
+
+  public adminListCustomerGroups(): Promise<{ readonly items: readonly CustomerGroupView[] }> {
+    return this.request('GET', '/admin/customer-groups');
+  }
+
+  public adminCreateCustomerGroup(body: {
+    readonly code: string;
+    readonly name: string;
+  }): Promise<CustomerGroupView> {
+    return this.request('POST', '/admin/customer-groups', { body });
+  }
+
+  public adminUpdateCustomerGroup(groupId: string, name: string): Promise<CustomerGroupView> {
+    return this.request('PATCH', `/admin/customer-groups/${encodeURIComponent(groupId)}`, {
+      body: { name },
+    });
+  }
+
+  public adminDeleteCustomerGroup(groupId: string): Promise<void> {
+    return this.request('DELETE', `/admin/customer-groups/${encodeURIComponent(groupId)}`);
+  }
+
+  public adminAddCustomerToGroup(groupId: string, customerId: string): Promise<Record<string, unknown>> {
+    return this.request(
+      'POST',
+      `/admin/customer-groups/${encodeURIComponent(groupId)}/customers`,
+      { body: { customer_id: customerId } }
+    );
+  }
+
+  public adminRemoveCustomerFromGroup(groupId: string, customerId: string): Promise<void> {
+    return this.request(
+      'DELETE',
+      `/admin/customer-groups/${encodeURIComponent(groupId)}/customers/${encodeURIComponent(customerId)}`
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Admin Core Commerce Suite Modules (Channels, API Keys, Team/RBAC, Collections,
+  // Campaigns, Claims/Notes/Timeline, Transfers, Shipping Profiles, CMS, POS/B2B lists)
+  // ---------------------------------------------------------------------------
+
+  public adminListSalesChannels(): Promise<{ readonly items: readonly SalesChannelView[] }> {
+    return this.request('GET', '/admin/sales-channels');
+  }
+
+  public adminCreateSalesChannel(body: {
+    readonly code: string;
+    readonly name: string;
+    readonly channel_type?: string;
+    readonly default_currency?: string;
+  }): Promise<SalesChannelView> {
+    return this.request('POST', '/admin/sales-channels', { body });
+  }
+
+  public adminUpdateSalesChannel(
+    channelId: string,
+    body: { readonly name?: string; readonly active?: boolean }
+  ): Promise<Record<string, unknown>> {
+    return this.request('PATCH', `/admin/sales-channels/${encodeURIComponent(channelId)}`, { body });
+  }
+
+  public adminAssignChannelProducts(
+    channelId: string,
+    productIds: readonly string[]
+  ): Promise<Record<string, unknown>> {
+    return this.request(
+      'POST',
+      `/admin/sales-channels/${encodeURIComponent(channelId)}/products`,
+      { body: { product_ids: productIds } }
+    );
+  }
+
+  public adminListApiKeys(): Promise<{ readonly items: readonly ApiKeyView[] }> {
+    return this.request('GET', '/admin/api-keys');
+  }
+
+  public adminCreateApiKey(
+    body: {
+      readonly name: string;
+      readonly key_type: 'storefront_public' | 'integration_scoped' | 'admin_secret';
+      readonly scopes?: readonly string[];
+      readonly sales_channel_ids?: readonly string[];
+    },
+    stepUpVerified = 'true'
+  ): Promise<ApiKeyView & { readonly raw_key: string }> {
+    return this.request('POST', '/admin/api-keys', { body, stepUpVerified });
+  }
+
+  public adminRevokeApiKey(keyId: string, stepUpVerified = 'true'): Promise<void> {
+    return this.request('DELETE', `/admin/api-keys/${encodeURIComponent(keyId)}`, {
+      stepUpVerified,
+    });
+  }
+
+  public adminListStaffUsers(): Promise<{ readonly items: readonly StaffUserView[] }> {
+    return this.request('GET', '/admin/users');
+  }
+
+  public adminUpdateStaffUser(
+    userId: string,
+    body: { readonly active?: boolean; readonly role_id?: string },
+    stepUpVerified = 'true'
+  ): Promise<Record<string, unknown>> {
+    return this.request('PATCH', `/admin/users/${encodeURIComponent(userId)}`, {
+      body,
+      stepUpVerified,
+    });
+  }
+
+  public adminListRoles(): Promise<{ readonly items: readonly RbacRoleView[] }> {
+    return this.request('GET', '/admin/roles');
+  }
+
+  public adminListStaffInvites(): Promise<{ readonly items: readonly StaffInviteView[] }> {
+    return this.request('GET', '/admin/invites');
+  }
+
+  public adminCreateStaffInvite(
+    body: { readonly email: string; readonly role_id: string },
+    stepUpVerified = 'true'
+  ): Promise<{ readonly id: string; readonly email: string; readonly invite_token: string; readonly expires_at: string }> {
+    return this.request('POST', '/admin/invites', { body, stepUpVerified });
+  }
+
+  public adminRevokeStaffInvite(inviteId: string): Promise<void> {
+    return this.request('DELETE', `/admin/invites/${encodeURIComponent(inviteId)}`);
+  }
+
+  public adminListSessions(): Promise<{ readonly items: readonly AdminSessionView[] }> {
+    return this.request('GET', '/admin/auth/sessions');
+  }
+
+  public adminRevokeSession(sessionId: string): Promise<void> {
+    return this.request('DELETE', `/admin/auth/sessions/${encodeURIComponent(sessionId)}`);
+  }
+
+  public adminListCollections(): Promise<{ readonly items: readonly ProductCollectionView[] }> {
+    return this.request('GET', '/admin/collections');
+  }
+
+  public adminCreateCollection(body: {
+    readonly handle: string;
+    readonly title: string;
+    readonly description?: string;
+    readonly image_url?: string;
+  }): Promise<ProductCollectionView> {
+    return this.request('POST', '/admin/collections', { body });
+  }
+
+  public adminUpdateCollection(
+    collectionId: string,
+    body: { readonly title?: string; readonly description?: string; readonly image_url?: string }
+  ): Promise<Record<string, unknown>> {
+    return this.request('PATCH', `/admin/collections/${encodeURIComponent(collectionId)}`, { body });
+  }
+
+  public adminDeleteCollection(collectionId: string): Promise<void> {
+    return this.request('DELETE', `/admin/collections/${encodeURIComponent(collectionId)}`);
+  }
+
+  public adminUpdateCategory(
+    categoryId: string,
+    body: { readonly name?: string; readonly description?: string; readonly image_url?: string; readonly position?: number }
+  ): Promise<Record<string, unknown>> {
+    return this.request('PATCH', `/admin/categories/${encodeURIComponent(categoryId)}`, { body });
+  }
+
+  public adminDeleteCategory(categoryId: string): Promise<void> {
+    return this.request('DELETE', `/admin/categories/${encodeURIComponent(categoryId)}`);
+  }
+
+  public adminDeleteProduct(productId: string): Promise<void> {
+    return this.request('DELETE', `/admin/products/${encodeURIComponent(productId)}`);
+  }
+
+  public adminCreateProductVariant(
+    productId: string,
+    body: {
+      readonly sku: string;
+      readonly title: string;
+      readonly price_minor: number;
+      readonly currency: string;
+      readonly requires_shipping?: boolean;
+      readonly track_inventory?: boolean;
+      readonly allow_backorder?: boolean;
+      readonly weight_grams?: number;
+    }
+  ): Promise<Record<string, unknown>> {
+    return this.request('POST', `/admin/products/${encodeURIComponent(productId)}/variants`, {
+      body,
+    });
+  }
+
+  public adminUpdateProductVariant(
+    productId: string,
+    variantId: string,
+    body: {
+      readonly title?: string;
+      readonly price_minor?: number;
+      readonly currency?: string;
+      readonly weight_grams?: number;
+      readonly allow_backorder?: boolean;
+    }
+  ): Promise<Record<string, unknown>> {
+    return this.request(
+      'PATCH',
+      `/admin/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}`,
+      { body }
+    );
+  }
+
+  public adminDeleteProductVariant(productId: string, variantId: string): Promise<void> {
+    return this.request(
+      'DELETE',
+      `/admin/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}`
+    );
+  }
+
+  public adminListCampaigns(): Promise<{ readonly items: readonly PromotionCampaignView[] }> {
+    return this.request('GET', '/admin/campaigns');
+  }
+
+  public adminCreateCampaign(body: {
+    readonly code: string;
+    readonly name: string;
+    readonly description?: string;
+    readonly budget_type: 'spend' | 'usage';
+    readonly budget_currency?: string;
+    readonly budget_limit_minor: number;
+  }): Promise<PromotionCampaignView> {
+    return this.request('POST', '/admin/campaigns', { body });
+  }
+
+  public adminUpdatePriceList(
+    listId: string,
+    body: { readonly name?: string; readonly active?: boolean; readonly priority?: number }
+  ): Promise<Record<string, unknown>> {
+    return this.request('PATCH', `/admin/price-lists/${encodeURIComponent(listId)}`, { body });
+  }
+
+  public adminDeletePriceList(listId: string): Promise<void> {
+    return this.request('DELETE', `/admin/price-lists/${encodeURIComponent(listId)}`);
+  }
+
+  public adminListOrderClaims(
+    orderId: string
+  ): Promise<{ readonly items: readonly OrderClaimView[] }> {
+    return this.request('GET', `/admin/orders/${encodeURIComponent(orderId)}/claims`);
+  }
+
+  public adminCreateOrderClaim(
+    orderId: string,
+    body: {
+      readonly claim_type: 'refund' | 'replace';
+      readonly reason: string;
+      readonly refund_amount_minor?: number;
+      readonly currency?: string;
+    }
+  ): Promise<OrderClaimView> {
+    return this.request('POST', `/admin/orders/${encodeURIComponent(orderId)}/claims`, { body });
+  }
+
+  public adminListOrderNotes(
+    orderId: string
+  ): Promise<{ readonly items: readonly OrderNoteView[] }> {
+    return this.request('GET', `/admin/orders/${encodeURIComponent(orderId)}/notes`);
+  }
+
+  public adminAddOrderNote(
+    orderId: string,
+    body: { readonly body: string; readonly is_internal?: boolean }
+  ): Promise<OrderNoteView> {
+    return this.request('POST', `/admin/orders/${encodeURIComponent(orderId)}/notes`, { body });
+  }
+
+  public adminGetOrderTimeline(
+    orderId: string
+  ): Promise<{ readonly items: readonly { readonly kind: string; readonly summary: string; readonly occurred_at: string }[] }> {
+    return this.request('GET', `/admin/orders/${encodeURIComponent(orderId)}/timeline`);
+  }
+
+  public adminDeleteDraftOrder(draftId: string): Promise<void> {
+    return this.request('DELETE', `/admin/draft-orders/${encodeURIComponent(draftId)}`);
+  }
+
+  public adminListB2bQuotes(): Promise<{ readonly items: readonly Record<string, unknown>[] }> {
+    return this.request('GET', '/admin/b2b/quotes');
+  }
+
+  public adminListPosRegisters(): Promise<{ readonly items: readonly Record<string, unknown>[] }> {
+    return this.request('GET', '/admin/pos/registers');
+  }
+
+  public adminListPosShifts(): Promise<{ readonly items: readonly Record<string, unknown>[] }> {
+    return this.request('GET', '/admin/pos/shifts');
+  }
+
+  public adminListInventoryTransfers(): Promise<{ readonly items: readonly InventoryTransferView[] }> {
+    return this.request('GET', '/admin/inventory/transfers');
+  }
+
+  public adminCreateInventoryTransfer(body: {
+    readonly from_location_id: string;
+    readonly to_location_id: string;
+    readonly variant_id: string;
+    readonly quantity: number;
+    readonly note?: string;
+  }): Promise<InventoryTransferView> {
+    return this.request('POST', '/admin/inventory/transfers', { body });
+  }
+
+  public adminListShippingProfiles(): Promise<{ readonly items: readonly ShippingProfileView[] }> {
+    return this.request('GET', '/admin/shipping/profiles');
+  }
+
+  public adminCreateShippingProfile(body: {
+    readonly code: string;
+    readonly name: string;
+    readonly profile_type?: string;
+  }): Promise<ShippingProfileView> {
+    return this.request('POST', '/admin/shipping/profiles', { body });
+  }
+
+  public adminListCmsPages(): Promise<{ readonly items: readonly StorefrontCmsPageView[] }> {
+    return this.request('GET', '/admin/content/pages');
+  }
+
+  public adminUpsertCmsPage(body: {
+    readonly handle: string;
+    readonly title: string;
+    readonly body_html: string;
+    readonly status?: 'draft' | 'published' | 'archived';
+    readonly seo_title?: string;
+    readonly seo_description?: string;
+  }): Promise<StorefrontCmsPageView> {
+    return this.request('PUT', '/admin/content/pages', { body });
+  }
+
+  public adminDeleteCmsPage(pageId: string): Promise<void> {
+    return this.request('DELETE', `/admin/content/pages/${encodeURIComponent(pageId)}`);
+  }
+
+  public adminGetDemoStatus(): Promise<AdminDemoStatusView> {
+    return this.request('GET', '/admin/auth/demo-status');
+  }
+
+  public adminDemoLogin(): Promise<AdminDemoLoginResponse> {
+    return this.request('POST', '/admin/auth/demo-login');
+  }
+}
+
+// =============================================================================
+// CUSTOMER PORTAL & CORE COMMERCE SUITE TYPES
+// =============================================================================
+
+export interface AdminDemoStatusView {
+  readonly enabled: boolean;
+  readonly store_slug?: string;
+  readonly store_name?: string;
+  readonly demo_role?: string;
+  readonly demo_email?: string;
+  readonly customer_demo_email?: string;
+  readonly reset_schedule?: string;
+}
+
+export interface AdminDemoLoginResponse {
+  readonly access_token: string;
+  readonly store_slug: string;
+  readonly store_name: string;
+  readonly demo_email: string;
+  readonly expires_in_seconds: number;
+}
+
+export interface CustomerProfileView {
+  readonly id: string;
+  readonly store_id: string;
+  readonly email: string;
+  readonly first_name?: string | null;
+  readonly last_name?: string | null;
+  readonly phone?: string | null;
+  readonly locale: string;
+  readonly status: string;
+  readonly email_verified_at?: string | null;
+  readonly last_login_at?: string | null;
+  readonly tags: readonly string[];
+  readonly metadata: Record<string, unknown>;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+export interface CustomerAuthResponse {
+  readonly access_token: string;
+  readonly expires_at: string;
+  readonly customer: CustomerProfileView;
+}
+
+export interface StorefrontRegisterCustomerInput {
+  readonly email: string;
+  readonly password: string;
+  readonly first_name?: string;
+  readonly last_name?: string;
+  readonly phone?: string;
+  readonly locale?: string;
+}
+
+export interface StorefrontLoginCustomerInput {
+  readonly email: string;
+  readonly password: string;
+}
+
+export interface CustomerAddressView {
+  readonly id: string;
+  readonly customer_id: string;
+  readonly label?: string | null;
+  readonly recipient_name: string;
+  readonly company?: string | null;
+  readonly line1: string;
+  readonly line2?: string | null;
+  readonly city: string;
+  readonly region_code?: string | null;
+  readonly postal_code: string;
+  readonly country_code: string;
+  readonly phone?: string | null;
+  readonly is_default_shipping: boolean;
+  readonly is_default_billing: boolean;
+  readonly created_at: string;
+}
+
+export interface UpsertCustomerAddressInput {
+  readonly label?: string;
+  readonly recipient_name: string;
+  readonly company?: string;
+  readonly line1: string;
+  readonly line2?: string;
+  readonly city: string;
+  readonly region_code?: string;
+  readonly postal_code?: string;
+  readonly country_code: string;
+  readonly phone?: string;
+  readonly is_default_shipping?: boolean;
+  readonly is_default_billing?: boolean;
+}
+
+export interface CustomerStoreCreditEntryView {
+  readonly id: string;
+  readonly customer_id: string;
+  readonly entry_kind: string;
+  readonly currency: CurrencyCode;
+  readonly amount_delta_minor: number;
+  readonly balance_after_minor: number;
+  readonly order_id?: string | null;
+  readonly note?: string | null;
+  readonly created_at: string;
+}
+
+export interface CustomerStoreCreditView {
+  readonly customer_id: string;
+  readonly currency: CurrencyCode;
+  readonly balance_minor: number;
+  readonly entries: readonly CustomerStoreCreditEntryView[];
+}
+
+export interface CustomerWishlistItemView {
+  readonly id: string;
+  readonly product_id: string;
+  readonly variant_id?: string | null;
+  readonly product_handle: string;
+  readonly product_title: string;
+  readonly image_url?: string | null;
+  readonly created_at: string;
+}
+
+export interface CustomerNoteView {
+  readonly id: string;
+  readonly customer_id: string;
+  readonly author_user_id?: string | null;
+  readonly body: string;
+  readonly created_at: string;
+}
+
+export interface CustomerGroupView {
+  readonly id: string;
+  readonly store_id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly member_count: number;
+  readonly created_at: string;
+}
+
+export interface SalesChannelView {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly channel_type: string;
+  readonly default_currency: string;
+  readonly active: boolean;
+  readonly product_count?: number;
+  readonly created_at: string;
+}
+
+export interface ApiKeyView {
+  readonly id: string;
+  readonly name: string;
+  readonly key_prefix: string;
+  readonly key_type: string;
+  readonly scopes: readonly string[];
+  readonly revoked_at?: string | null;
+  readonly last_used_at?: string | null;
+  readonly created_at: string;
+}
+
+export interface StaffUserView {
+  readonly id: string;
+  readonly email: string;
+  readonly full_name: string;
+  readonly status: string;
+  readonly membership_active: boolean;
+  readonly role_id: string;
+  readonly role_code: string;
+  readonly role_name: string;
+  readonly last_login_at?: string | null;
+  readonly created_at: string;
+}
+
+export interface RbacRoleView {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly description?: string | null;
+  readonly is_system: boolean;
+  readonly permissions: readonly string[];
+}
+
+export interface StaffInviteView {
+  readonly id: string;
+  readonly email: string;
+  readonly role_id: string;
+  readonly role_name: string;
+  readonly expires_at: string;
+  readonly accepted_at?: string | null;
+  readonly revoked_at?: string | null;
+  readonly created_at: string;
+}
+
+export interface AdminSessionView {
+  readonly id: string;
+  readonly user_id: string;
+  readonly email: string;
+  readonly mfa_verified: boolean;
+  readonly user_agent?: string | null;
+  readonly expires_at: string;
+  readonly created_at: string;
+}
+
+export interface ProductCollectionView {
+  readonly id: string;
+  readonly handle: string;
+  readonly title: string;
+  readonly description?: string | null;
+  readonly image_url?: string | null;
+  readonly product_count: number;
+  readonly created_at: string;
+}
+
+export interface PromotionCampaignView {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly description?: string | null;
+  readonly budget_type: string;
+  readonly budget_currency?: string | null;
+  readonly budget_limit_minor: number;
+  readonly budget_used_minor: number;
+  readonly active: boolean;
+  readonly created_at: string;
+}
+
+export interface OrderClaimView {
+  readonly id: string;
+  readonly claim_number: string;
+  readonly claim_type: string;
+  readonly reason: string;
+  readonly status: string;
+  readonly refund_amount_minor: number;
+  readonly currency: string;
+  readonly created_at: string;
+}
+
+export interface OrderNoteView {
+  readonly id: string;
+  readonly author_user_id?: string | null;
+  readonly body: string;
+  readonly is_internal: boolean;
+  readonly created_at: string;
+}
+
+export interface InventoryTransferView {
+  readonly id: string;
+  readonly transfer_number: string;
+  readonly from_location_id: string;
+  readonly to_location_id: string;
+  readonly variant_id: string;
+  readonly quantity: number;
+  readonly status: string;
+  readonly note: string;
+  readonly created_at: string;
+}
+
+export interface ShippingProfileView {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly profile_type: string;
+  readonly active: boolean;
+  readonly created_at: string;
+}
+
+export interface StorefrontCmsPageSummary {
+  readonly id: string;
+  readonly handle: string;
+  readonly title: string;
+  readonly seo_title?: string | null;
+  readonly seo_description?: string | null;
+}
+
+export interface StorefrontCmsPageView extends StorefrontCmsPageSummary {
+  readonly body_html: string;
+  readonly status?: string;
+  readonly updated_at?: string;
+}
+
+export interface StorefrontGiftCardBalanceView {
+  readonly code_hint: string;
+  readonly currency: string;
+  readonly balance_minor: number;
+  readonly initial_amount_minor: number;
+  readonly status: string;
+  readonly expires_at?: string | null;
 }
 
 // =============================================================================
@@ -6269,3 +7624,526 @@ export interface AdminReadinessAuditsResponse {
   readonly pagination: ReadinessPaginationMeta;
   readonly items: readonly ReadinessAuditEventView[];
 }
+
+export interface AdminSeedDemoRequest {
+  readonly theme_preset?: 'dawn' | 'atelier' | 'pulse' | 'botanica';
+  readonly include_orders?: boolean;
+}
+
+export interface AdminSeedDemoResponse {
+  readonly store_id: string;
+  readonly active_theme_preset: string;
+  readonly categories_seeded: number;
+  readonly products_seeded: number;
+  readonly variants_seeded: number;
+  readonly customers_seeded: number;
+  readonly orders_seeded: number;
+  readonly promotions_seeded: number;
+  readonly themes_registered: number;
+  readonly idempotent_replay: boolean;
+}
+
+export interface StoreUiPreferencesView {
+  readonly store_id: string;
+  readonly admin_locale: 'en-US' | 'vi-VN';
+  readonly storefront_default_locale: 'en-US' | 'vi-VN';
+  readonly simple_mode: boolean;
+  readonly active_country_packs: readonly string[];
+  readonly cod_risk_return_threshold: number;
+  readonly updated_at: string;
+}
+
+export interface UpsertStoreUiPreferencesInput {
+  readonly admin_locale: 'en-US' | 'vi-VN';
+  readonly storefront_default_locale: 'en-US' | 'vi-VN';
+  readonly simple_mode: boolean;
+  readonly active_country_packs: readonly string[];
+  readonly cod_risk_return_threshold?: number;
+}
+
+export interface SeaCountryPackSpec {
+  readonly country_code: string;
+  readonly name_en: string;
+  readonly name_vi: string;
+  readonly default_currency: string;
+  readonly default_locale: string;
+  readonly standard_tax_label: string;
+  readonly standard_tax_bps: number;
+  readonly payment_methods: readonly string[];
+  readonly shipping_carriers: readonly string[];
+  readonly messaging_channels: readonly string[];
+  readonly cod_prevalent: boolean;
+}
+
+export interface VnProvinceSpec {
+  readonly code: string;
+  readonly name_vi: string;
+  readonly name_en: string;
+  readonly ghn_province_id: number;
+  readonly region: string;
+}
+
+export interface VnBankInfo {
+  readonly bin: string;
+  readonly short_name: string;
+  readonly full_name: string;
+}
+
+export interface AdminVnSeaCatalogResponse {
+  readonly preferences: StoreUiPreferencesView;
+  readonly country_packs: readonly SeaCountryPackSpec[];
+  readonly vn_provinces: readonly VnProvinceSpec[];
+  readonly vn_banks: readonly VnBankInfo[];
+}
+
+export interface StorefrontVnSeaBootstrapResponse {
+  readonly default_locale: 'en-US' | 'vi-VN';
+  readonly supported_locales: readonly string[];
+  readonly active_country_packs: readonly string[];
+  readonly vietqr_enabled: boolean;
+  readonly vietqr_bank?: { readonly bank_short_name: string; readonly account_name: string } | null;
+  readonly vn_provinces: readonly VnProvinceSpec[];
+}
+
+export interface DraftOrderLineView {
+  readonly id: string;
+  readonly variant_id?: string | null;
+  readonly sku_snapshot: string;
+  readonly title_snapshot: string;
+  readonly quantity: number;
+  readonly unit_amount_minor: number;
+  readonly line_total_minor: number;
+}
+
+export interface DraftOrderView {
+  readonly id: string;
+  readonly store_id: string;
+  readonly draft_number: string;
+  readonly sales_channel: string;
+  readonly customer_email: string;
+  readonly customer_name: string;
+  readonly customer_phone: string;
+  readonly shipping_address: Record<string, unknown>;
+  readonly payment_method: string;
+  readonly currency: string;
+  readonly subtotal_minor: number;
+  readonly discount_minor: number;
+  readonly shipping_minor: number;
+  readonly tax_minor: number;
+  readonly total_minor: number;
+  readonly status: string;
+  readonly converted_order_id?: string | null;
+  readonly payment_link_token: string;
+  readonly notes: string;
+  readonly lines: readonly DraftOrderLineView[];
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+export interface CreateDraftOrderInput {
+  readonly sales_channel?: string;
+  readonly customer_email: string;
+  readonly customer_name?: string;
+  readonly customer_phone?: string;
+  readonly shipping_address?: Record<string, unknown>;
+  readonly payment_method?: string;
+  readonly currency: string;
+  readonly discount_minor?: number;
+  readonly shipping_minor?: number;
+  readonly tax_minor?: number;
+  readonly notes?: string;
+  readonly lines: readonly {
+    readonly variant_id?: string;
+    readonly sku?: string;
+    readonly title?: string;
+    readonly quantity: number;
+    readonly unit_amount_minor: number;
+  }[];
+}
+
+export interface OrderEditView {
+  readonly id: string;
+  readonly store_id: string;
+  readonly order_id: string;
+  readonly edit_type: string;
+  readonly reason: string;
+  readonly currency: string;
+  readonly previous_total_minor: number;
+  readonly new_total_minor: number;
+  readonly delta_minor: number;
+  readonly changes: Record<string, unknown>;
+  readonly status: string;
+  readonly created_at: string;
+}
+
+export interface ApplyOrderEditInput {
+  readonly edit_type: 'add_line' | 'update_quantity' | 'remove_line' | 'update_shipping' | 'discount_adjustment';
+  readonly reason: string;
+  readonly delta_minor: number;
+  readonly add_sku?: string;
+  readonly add_name?: string;
+  readonly add_variant_id?: string;
+  readonly add_quantity?: number;
+  readonly add_unit_amount_minor?: number;
+}
+
+export interface ExchangeItemSpec {
+  readonly sku: string;
+  readonly title: string;
+  readonly quantity: number;
+  readonly unit_amount_minor: number;
+}
+
+export interface CreateOrderExchangeInput {
+  readonly reason: string;
+  readonly return_items: readonly ExchangeItemSpec[];
+  readonly outbound_items: readonly ExchangeItemSpec[];
+}
+
+export interface OrderExchangeView {
+  readonly id: string;
+  readonly store_id: string;
+  readonly order_id: string;
+  readonly exchange_number: string;
+  readonly reason: string;
+  readonly currency: string;
+  readonly return_items: readonly ExchangeItemSpec[];
+  readonly outbound_items: readonly ExchangeItemSpec[];
+  readonly return_total_minor: number;
+  readonly outbound_total_minor: number;
+  readonly difference_minor: number;
+  readonly settlement_direction: 'even' | 'collect_additional' | 'refund_customer';
+  readonly status: string;
+  readonly created_at: string;
+}
+
+export interface VietQrConfigView {
+  readonly store_id: string;
+  readonly enabled: boolean;
+  readonly bank_bin: string;
+  readonly bank_short_name: string;
+  readonly account_number: string;
+  readonly account_name: string;
+  readonly memo_prefix: string;
+  readonly webhook_provider: string;
+  readonly has_webhook_secret: boolean;
+  readonly secret_hint?: string | null;
+  readonly updated_at: string;
+}
+
+export interface UpsertVietQrConfigInput {
+  readonly enabled: boolean;
+  readonly bank_bin: string;
+  readonly bank_short_name: string;
+  readonly account_number: string;
+  readonly account_name: string;
+  readonly memo_prefix?: string;
+  readonly webhook_provider?: string;
+  readonly webhook_secret?: string;
+}
+
+export interface VietQrIntentView {
+  readonly id: string;
+  readonly store_id: string;
+  readonly order_id: string;
+  readonly transfer_code: string;
+  readonly bank_bin: string;
+  readonly account_number: string;
+  readonly account_name: string;
+  readonly amount_minor: number;
+  readonly currency: string;
+  readonly emvco_qr_payload: string;
+  readonly qr_image_url: string;
+  readonly status: string;
+  readonly external_tx_id?: string | null;
+  readonly paid_amount_minor: number;
+  readonly paid_at?: string | null;
+  readonly expires_at: string;
+  readonly created_at: string;
+}
+
+export interface CodReconciliationView {
+  readonly id: string;
+  readonly store_id: string;
+  readonly order_id: string;
+  readonly order_number: string;
+  readonly customer_email: string;
+  readonly carrier_code: string;
+  readonly tracking_code: string;
+  readonly currency: string;
+  readonly expected_cod_minor: number;
+  readonly collected_cod_minor: number;
+  readonly shipping_fee_minor: number;
+  readonly net_payout_minor: number;
+  readonly status: string;
+  readonly payout_reference?: string | null;
+  readonly reconciled_at?: string | null;
+  readonly updated_at: string;
+}
+
+export interface ReconcileCodInput {
+  readonly carrier_code?: string;
+  readonly tracking_code?: string;
+  readonly collected_cod_minor: number;
+  readonly shipping_fee_minor: number;
+  readonly status: 'pending_collection' | 'collected_by_carrier' | 'reconciled' | 'disputed' | 'returned_to_sender';
+  readonly payout_reference?: string;
+}
+
+export interface CustomerCodRiskView {
+  readonly customer_email: string;
+  readonly total_orders: number;
+  readonly cancelled_or_returned_orders: number;
+  readonly threshold: number;
+  readonly risk_level: 'low' | 'medium' | 'high';
+  readonly recommend_prepay_vietqr: boolean;
+}
+
+export interface CarrierConfigView {
+  readonly store_id: string;
+  readonly carrier_code: string;
+  readonly enabled: boolean;
+  readonly sandbox: boolean;
+  readonly api_base_url: string;
+  readonly shop_id?: string | null;
+  readonly has_token: boolean;
+  readonly token_hint?: string | null;
+  readonly default_pickup: Record<string, unknown>;
+  readonly updated_at: string;
+}
+
+export interface UpsertCarrierConfigInput {
+  readonly enabled: boolean;
+  readonly sandbox?: boolean;
+  readonly api_base_url: string;
+  readonly shop_id?: string;
+  readonly api_token?: string;
+  readonly default_pickup?: Record<string, unknown>;
+}
+
+export interface DispatchCarrierShipmentInput {
+  readonly carrier_code: string;
+  readonly recipient_name: string;
+  readonly recipient_phone: string;
+  readonly recipient_address: string;
+  readonly to_ward_code: string;
+  readonly to_district_id?: number;
+  readonly to_province_name: string;
+  readonly weight_grams?: number;
+  readonly cod_amount_vnd?: number;
+  readonly insurance_value_vnd?: number;
+  readonly note?: string;
+}
+
+export interface CarrierShipmentView {
+  readonly id: string;
+  readonly store_id: string;
+  readonly order_id: string;
+  readonly carrier_code: string;
+  readonly external_order_code: string;
+  readonly service_name: string;
+  readonly cod_amount_minor: number;
+  readonly shipping_fee_minor: number;
+  readonly carrier_status: string;
+  readonly label_url?: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+export interface ZaloZnsConfigView {
+  readonly store_id: string;
+  readonly enabled: boolean;
+  readonly oa_id: string;
+  readonly api_base_url: string;
+  readonly has_access_token: boolean;
+  readonly token_hint?: string | null;
+  readonly templates: Record<string, unknown>;
+  readonly updated_at: string;
+}
+
+export interface UpsertZaloZnsConfigInput {
+  readonly enabled: boolean;
+  readonly oa_id: string;
+  readonly api_base_url?: string;
+  readonly access_token?: string;
+  readonly templates?: Record<string, unknown>;
+}
+
+export interface SendZaloZnsInput {
+  readonly order_id?: string;
+  readonly recipient_phone: string;
+  readonly template_id: string;
+  readonly template_data: Record<string, unknown>;
+}
+
+export interface ZaloZnsDeliveryView {
+  readonly id: string;
+  readonly store_id: string;
+  readonly order_id?: string | null;
+  readonly recipient_phone: string;
+  readonly template_id: string;
+  readonly tracking_id: string;
+  readonly status: string;
+  readonly provider_msg_id?: string | null;
+  readonly error_message?: string | null;
+  readonly created_at: string;
+}
+
+export interface WorkflowRunStepView {
+  readonly id: string;
+  readonly step_order: number;
+  readonly step_name: string;
+  readonly status: string;
+  readonly detail: Record<string, unknown>;
+  readonly executed_at: string;
+}
+
+export interface WorkflowRunView {
+  readonly id: string;
+  readonly store_id: string;
+  readonly workflow_name: string;
+  readonly idempotency_key?: string | null;
+  readonly status: string;
+  readonly input: Record<string, unknown>;
+  readonly output: Record<string, unknown>;
+  readonly error_message?: string | null;
+  readonly started_at: string;
+  readonly finished_at?: string | null;
+  readonly steps: readonly WorkflowRunStepView[];
+}
+
+export interface VnpayCheckoutUrlView {
+  readonly order_id: string;
+  readonly order_number: string;
+  readonly txn_ref: string;
+  readonly amount_vnd: number;
+  readonly payment_url: string;
+}
+
+export interface SeaQrPayloadView {
+  readonly country_code: string;
+  readonly rail_name: string;
+  readonly currency: string;
+  readonly amount_minor: number;
+  readonly reference: string;
+  readonly emvco_qr_payload: string;
+}
+
+export interface VnEinvoiceProviderConfigView {
+  readonly store_id: string;
+  readonly provider: 'misa_meinvoice' | 'viettel_sinvoice' | 'vnpt_invoice' | string;
+  readonly taxpayer_type: 'enterprise_vat' | 'household_business' | string;
+  readonly tax_code: string;
+  readonly invoice_series: string;
+  readonly api_base_url: string;
+  readonly credentials_hint: string;
+  readonly enabled: boolean;
+  readonly updated_at: string;
+}
+
+export interface UpsertVnEinvoiceProviderInput {
+  readonly provider: string;
+  readonly taxpayer_type: string;
+  readonly tax_code: string;
+  readonly invoice_series: string;
+  readonly api_base_url: string;
+  readonly api_token: string;
+  readonly enabled: boolean;
+}
+
+export interface VnEinvoiceTransmitResult {
+  readonly einvoice_id: string;
+  readonly provider: string;
+  readonly taxpayer_type: string;
+  readonly provider_receipt_id: string;
+  readonly status: string;
+  readonly transmitted_at: string;
+}
+
+export interface MarketplaceChannelView {
+  readonly id: string;
+  readonly store_id: string;
+  readonly channel: 'shopee' | 'tiktok_shop' | 'lazada' | string;
+  readonly shop_id: string;
+  readonly partner_id: string;
+  readonly api_base_url: string;
+  readonly secret_hint: string;
+  readonly enabled: boolean;
+  readonly last_synced_at?: string | null;
+  readonly updated_at: string;
+}
+
+export interface UpsertMarketplaceChannelInput {
+  readonly channel: string;
+  readonly shop_id: string;
+  readonly partner_id: string;
+  readonly api_base_url: string;
+  readonly api_secret: string;
+  readonly access_token?: string;
+  readonly enabled: boolean;
+}
+
+export interface MarketplaceSkuMappingView {
+  readonly id: string;
+  readonly channel: string;
+  readonly variant_id: string;
+  readonly external_item_id: string;
+  readonly external_sku: string;
+  readonly sync_inventory: boolean;
+}
+
+export interface UpsertMarketplaceSkuMappingInput {
+  readonly channel: string;
+  readonly variant_id: string;
+  readonly external_item_id: string;
+  readonly external_sku: string;
+  readonly sync_inventory: boolean;
+}
+
+export interface MarketplaceStockPushResult {
+  readonly channel: string;
+  readonly pushed_skus: number;
+  readonly responses: readonly Record<string, unknown>[];
+}
+
+export interface AdminUiWidgetView {
+  readonly id: string;
+  readonly store_id: string;
+  readonly slot: 'order_detail_actions' | 'dashboard_banner' | 'product_detail_panel' | string;
+  readonly widget_key: string;
+  readonly title_en: string;
+  readonly title_vi: string;
+  readonly description_en: string;
+  readonly description_vi: string;
+  readonly action_type: 'http_post' | 'link' | 'print_label' | string;
+  readonly action_target: string;
+  readonly schema_json: Record<string, unknown>;
+  readonly enabled: boolean;
+  readonly updated_at: string;
+}
+
+export interface UpsertAdminUiWidgetInput {
+  readonly slot: string;
+  readonly widget_key: string;
+  readonly title_en: string;
+  readonly title_vi: string;
+  readonly description_en?: string;
+  readonly description_vi?: string;
+  readonly action_type: string;
+  readonly action_target: string;
+  readonly schema_json?: Record<string, unknown>;
+  readonly enabled: boolean;
+}
+
+export interface MediaAssetView {
+  readonly id: string;
+  readonly store_id: string;
+  readonly filename: string;
+  readonly mime_type: string;
+  readonly size_bytes: number;
+  readonly sha256: string;
+  readonly public_url: string;
+  readonly created_at: string;
+}
+
+export * from './themePresets.ts';

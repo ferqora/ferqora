@@ -173,22 +173,27 @@ async fn seed_store_with_owner(
 #[tokio::test]
 async fn p5_12f_clean_v17_migration_rollback_and_live_v16_upgrade_invariants() {
     let (db_name, _db_url, pool) = create_isolated_db("fq_p512f_mig").await;
-    assert_eq!(LATEST_SCHEMA_VERSION, 28);
+    assert_eq!(LATEST_SCHEMA_VERSION, 33);
 
-    // 1. Migrate clean install v1..v28
+    // 1. Migrate clean install v1..v29
     let applied = MigrationRunner::run_pending_migrations(&pool)
         .await
-        .expect("migrate v1..v28");
+        .expect("migrate v1..v29");
     assert_eq!(
         applied,
         vec![
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-            25, 26, 27, 28
+            25, 26, 27, 28, 29, 30, 31, 32, 33
         ]
     );
 
     // Roll back 0023..0017 cleanly, seed legacy v16 store, then upgrade v16 -> v23!
     for down_sql in [
+        include_str!("../../../db/migrations/0033_customer_portal_and_commerce_suite.down.sql"),
+        include_str!("../../../db/migrations/0032_production_indexes_and_oidc_pkce.down.sql"),
+        include_str!("../../../db/migrations/0031_wave6_media_wallets_automation.down.sql"),
+        include_str!("../../../db/migrations/0030_wave5_roadmap_closure.down.sql"),
+        include_str!("../../../db/migrations/0029_wave4_vn_sea_commerce_workflows.down.sql"),
         include_str!(
             "../../../db/migrations/0028_wave3_enterprise_sso_scim_einvoicing_siem.down.sql"
         ),
@@ -236,7 +241,7 @@ async fn p5_12f_clean_v17_migration_rollback_and_live_v16_upgrade_invariants() {
         .expect("upgrade v16 -> v18");
     assert_eq!(
         upgraded,
-        vec![17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
+        vec![17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]
     );
 
     // Legacy store preserved, and strict zero invariants hold!

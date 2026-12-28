@@ -88,7 +88,15 @@ function writeStoredReceipt(receipt: ConfirmedOrderReceipt | null): void {
     if (!receipt) {
       sessionStorage.removeItem(RECEIPT_STORAGE_KEY);
     } else {
-      sessionStorage.setItem(RECEIPT_STORAGE_KEY, JSON.stringify(receipt));
+      // Defense-in-depth: never persist provider_client_secret in browser storage
+      const sanitized: ConfirmedOrderReceipt = {
+        ...receipt,
+        confirmation: {
+          ...receipt.confirmation,
+          provider_client_secret: null,
+        },
+      };
+      sessionStorage.setItem(RECEIPT_STORAGE_KEY, JSON.stringify(sanitized));
     }
   } catch {
     // Ignore storage access restrictions

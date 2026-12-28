@@ -66,9 +66,13 @@ export function FxProvider({ children }: { readonly children: React.ReactNode })
   const [capabilities, setCapabilities] = useState<StorefrontFxCapabilities>(DEFAULT_CAPABILITIES);
   const [displayCurrency, setDisplayCurrencyState] = useState<CurrencyCode>(() => {
     if (typeof window !== 'undefined') {
-      const saved = window.localStorage.getItem(DISPLAY_CURRENCY_STORAGE_KEY);
-      if (saved && saved.trim()) {
-        return saved.trim().toUpperCase();
+      try {
+        const saved = window.localStorage.getItem(DISPLAY_CURRENCY_STORAGE_KEY);
+        if (saved && saved.trim()) {
+          return saved.trim().toUpperCase();
+        }
+      } catch {
+        // Ignore storage restrictions in private browsing / sandboxed iframes
       }
     }
     return 'USD';
@@ -154,7 +158,11 @@ export function FxProvider({ children }: { readonly children: React.ReactNode })
       }
       setDisplayCurrencyState(normalized);
       if (typeof window !== 'undefined') {
-        window.localStorage.setItem(DISPLAY_CURRENCY_STORAGE_KEY, normalized);
+        try {
+          window.localStorage.setItem(DISPLAY_CURRENCY_STORAGE_KEY, normalized);
+        } catch {
+          // Ignore storage restrictions
+        }
       }
     },
     [

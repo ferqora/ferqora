@@ -370,6 +370,8 @@ dependencies = [
  "ferqora-store",
  "ferqora-tax",
  "hex",
+ "hmac",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2",
@@ -564,12 +566,14 @@ dependencies = [
  "hmac",
  "rand 0.8.8",
  "rand_chacha",
+ "ring",
  "serde",
  "serde_json",
  "sha1",
  "sha2",
  "sqlx",
  "subtle",
+ "tokio",
  "uuid",
 ]
 
@@ -610,6 +614,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "tracing",
  "uuid",
 ]
 
@@ -619,16 +624,21 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "ferqora-foundation",
+ "ferqora-identity",
  "ferqora-inventory",
  "ferqora-observability",
  "ferqora-payment",
  "ferqora-promotion",
  "ferqora-store",
  "hex",
+ "hmac",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2",
  "sqlx",
+ "subtle",
+ "tokio",
  "uuid",
 ]
 
@@ -650,6 +660,8 @@ dependencies = [
  "serde_json",
  "sha2",
  "sqlx",
+ "subtle",
+ "tokio",
  "tracing",
  "uuid",
 ]
@@ -708,10 +720,12 @@ dependencies = [
  "ferqora-observability",
  "ferqora-store",
  "hex",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2",
  "sqlx",
+ "tokio",
  "uuid",
 ]
 
@@ -737,10 +751,12 @@ dependencies = [
  "ferqora-observability",
  "ferqora-store",
  "hex",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2",
  "sqlx",
+ "tokio",
  "uuid",
 ]
 

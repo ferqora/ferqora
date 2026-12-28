@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Check, Download, Package, ShoppingBag, Truck } from 'lucide-react';
+import { Check, Download, Heart, Package, ShoppingBag, Truck } from 'lucide-react';
 import type { Product, ProductVariant } from '@ferqora/sdk';
 import { useStorefront } from '../features/theme/ThemeContext';
 import { useI18n } from '../features/i18n/I18nContext';
 import { useCart } from '../features/cart/CartContext';
+import { useCustomerAuth } from '../features/customer/CustomerAuthContext';
 import { PriceDisplay } from '../components/PriceDisplay';
 import { QuantitySelector } from '../components/QuantitySelector';
 import { EmptyState, ErrorState } from '../components/States';
@@ -23,6 +24,7 @@ export default function ProductDetailPage(): React.JSX.Element {
   const { client, configReady, theme } = useStorefront();
   const { locale, defaultLocale, enabledLocales, t, localizePath } = useI18n();
   const { addItem, mutating } = useCart();
+  const { customer, isWishlisted, toggleWishlist } = useCustomerAuth();
 
   const [product, setProduct] = useState<Product | null>(null);
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
@@ -283,7 +285,53 @@ export default function ProductDetailPage(): React.JSX.Element {
           ) : null}
 
           {product.variants.length > 1 ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {product.options && product.options.length > 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="pdp-option-matrix">
+                  {product.options.map((axis) => {
+                    const currentVal = selectedVariant?.options?.[axis.name];
+                    return (
+                      <div key={axis.name} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <span style={{ fontSize: 13, fontWeight: 700 }}>
+                          {axis.name}: <span style={{ fontWeight: 500, color: 'var(--sf-text-secondary)' }}>{currentVal ?? ''}</span>
+                        </span>
+                        <div className="sf-pill-group" role="group" aria-label={axis.name}>
+                          {axis.values.map((val) => {
+                            const active = currentVal === val;
+                            const candidate =
+                              product.variants.find(
+                                (v) =>
+                                  v.options?.[axis.name] === val &&
+                                  Object.entries(selectedVariant?.options ?? {}).every(
+                                    ([k, existing]) => k === axis.name || v.options?.[k] === existing
+                                  )
+                              ) ?? product.variants.find((v) => v.options?.[axis.name] === val);
+                            return (
+                              <button
+                                key={val}
+                                type="button"
+                                className={`sf-pill ${active ? 'sf-pill-active' : ''}`}
+                                aria-pressed={active}
+                                disabled={!candidate}
+                                data-testid={`option-${axis.name}-${val}`}
+                                onClick={() => {
+                                  if (!candidate) return;
+                                  setSelectedVariantId(candidate.id);
+                                  setQuantity(1);
+                                  const linkedIdx = safeGallery.findIndex((m) => m.variant_id === candidate.id);
+                                  if (linkedIdx >= 0) setSelectedImageIdx(linkedIdx);
+                                }}
+                              >
+                                {val}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
               <span style={{ fontSize: 13, fontWeight: 700 }}>Choose variant</span>
               <div className="sf-variant-grid" role="group" aria-label="Product variants">
                 {product.variants.map((variant) => {
@@ -345,6 +393,27 @@ export default function ProductDetailPage(): React.JSX.Element {
                   {selectedVariant?.available_for_sale ? t('pdp.addToCart') : t('pdp.outOfStock')}
                 </>
               )}
+            </button>
+            <button
+              type="button"
+              className="sf-icon-btn"
+              aria-label={isWishlisted(product.id) ? 'Remove from wishlist' : 'Save to wishlist'}
+              aria-pressed={isWishlisted(product.id)}
+              title={customer ? (isWishlisted(product.id) ? 'Saved in wishlist' : 'Save to wishlist') : 'Sign in to save wishlist'}
+              data-testid="pdp-wishlist-btn"
+              onClick={() => {
+                if (!customer) {
+                  window.location.href = localizePath(`/login?redirect=${encodeURIComponent(`/products/${product.handle}`)}`);
+                  return;
+                }
+                void toggleWishlist(product.id, selectedVariant?.id ?? null);
+              }}
+            >
+              <Heart
+                size={18}
+                fill={isWishlisted(product.id) ? 'currentColor' : 'none'}
+                aria-hidden="true"
+              />
             </button>
           </div>
 

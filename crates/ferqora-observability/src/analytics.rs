@@ -45,26 +45,58 @@ impl PgAnalyticsRepository {
         let store_uuid = store_id.as_uuid();
         let daily_res = sqlx::query(
             r#"
+            WITH order_daily AS (
+                SELECT
+                    o.store_id,
+                    (o.placed_at AT TIME ZONE 'UTC')::date AS metric_date,
+                    o.currency,
+                    COUNT(*) FILTER (WHERE o.order_status <> 'cancelled')::integer AS orders_count,
+                    COALESCE(SUM(o.total_minor) FILTER (WHERE o.order_status <> 'cancelled'), 0)::bigint AS gross_revenue_minor,
+                    COUNT(DISTINCT o.customer_email) FILTER (WHERE o.order_status <> 'cancelled')::integer AS new_customers_count,
+                    GREATEST(
+                        COUNT(*) FILTER (WHERE o.order_status <> 'cancelled')
+                        - COUNT(DISTINCT o.customer_email) FILTER (WHERE o.order_status <> 'cancelled'),
+                        0
+                    )::integer AS returning_customers_count
+                  FROM orders o
+                 WHERE o.store_id = $1
+                 GROUP BY o.store_id, (o.placed_at AT TIME ZONE 'UTC')::date, o.currency
+            ),
+            refund_daily AS (
+                SELECT
+                    pr.store_id,
+                    (pr.created_at AT TIME ZONE 'UTC')::date AS metric_date,
+                    ro.currency,
+                    COALESCE(SUM(pr.amount_minor), 0)::bigint AS refunds_minor
+                  FROM payment_refunds pr
+                  JOIN orders ro ON ro.store_id = pr.store_id AND ro.id = pr.order_id
+                 WHERE pr.store_id = $1
+                   AND pr.status = 'succeeded'
+                 GROUP BY pr.store_id, (pr.created_at AT TIME ZONE 'UTC')::date, ro.currency
+            )
             INSERT INTO analytics_daily_store_metrics (
                 store_id, metric_date, currency, orders_count, gross_revenue_minor,
                 refunds_minor, new_customers_count, returning_customers_count, updated_at
             )
             SELECT
-                o.store_id,
-                (o.placed_at AT TIME ZONE 'UTC')::date AS metric_date,
-                o.currency,
-                COUNT(*)::integer AS orders_count,
-                COALESCE(SUM(o.total_minor), 0)::bigint AS gross_revenue_minor,
-                0::bigint AS refunds_minor,
-                COUNT(DISTINCT o.customer_email)::integer AS new_customers_count,
-                GREATEST(COUNT(*) - COUNT(DISTINCT o.customer_email), 0)::integer AS returning_customers_count,
+                od.store_id,
+                od.metric_date,
+                od.currency,
+                od.orders_count,
+                od.gross_revenue_minor,
+                COALESCE(rd.refunds_minor, 0)::bigint AS refunds_minor,
+                od.new_customers_count,
+                od.returning_customers_count,
                 now()
-              FROM orders o
-             WHERE o.store_id = $1
-             GROUP BY o.store_id, (o.placed_at AT TIME ZONE 'UTC')::date, o.currency
+              FROM order_daily od
+              LEFT JOIN refund_daily rd
+                ON rd.store_id = od.store_id
+               AND rd.metric_date = od.metric_date
+               AND rd.currency = od.currency
             ON CONFLICT (store_id, metric_date, currency) DO UPDATE SET
                 orders_count = EXCLUDED.orders_count,
                 gross_revenue_minor = EXCLUDED.gross_revenue_minor,
+                refunds_minor = EXCLUDED.refunds_minor,
                 new_customers_count = EXCLUDED.new_customers_count,
                 returning_customers_count = EXCLUDED.returning_customers_count,
                 updated_at = now()

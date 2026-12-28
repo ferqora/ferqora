@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Calculator, Plus } from 'lucide-react';
+import { Calculator, Plus, Trash2 } from 'lucide-react';
 import type { Product } from '@ferqora/sdk';
 import { useAuth } from '../auth/AuthContext';
 import { useToast } from '../../components/ToastContext';
@@ -60,7 +60,7 @@ export const PricingPage: React.FC = () => {
   const [previewResult, setPreviewResult] = useState<Record<string, unknown> | null>(null);
 
   const allVariants = products.flatMap((p) =>
-    p.variants.map((v) => ({ id: v.id, label: `${v.sku} — ${p.title} (${v.title})` }))
+    p.variants.map((v) => ({ id: v.id, sku: v.sku, label: `${v.sku} (${p.title} / ${v.title})` }))
   );
 
   const load = useCallback(async () => {
@@ -158,6 +158,29 @@ export const PricingPage: React.FC = () => {
     }
   };
 
+  const onToggleListActive = async (l: PriceListRow) => {
+    setError(null);
+    try {
+      await client.adminUpdatePriceList(l.id, { active: !l.active });
+      pushToast(`Price list "${l.name}" ${l.active ? 'deactivated' : 'activated'}.`, 'success');
+      await load();
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
+  const onDeleteList = async (l: PriceListRow) => {
+    setError(null);
+    try {
+      await client.adminDeletePriceList(l.id);
+      if (selectedListId === l.id) setSelectedListId('');
+      pushToast(`Price list "${l.name}" deleted.`, 'default');
+      await load();
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
   const onPreview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!previewVariantId) return;
@@ -235,6 +258,32 @@ export const PricingPage: React.FC = () => {
                       <Badge variant={l.active ? 'success' : 'neutral'}>
                         {l.is_default ? 'Default' : l.active ? 'Active' : 'Inactive'}
                       </Badge>
+                    ),
+                  },
+                  {
+                    key: 'actions',
+                    header: 'Actions',
+                    align: 'right',
+                    render: (l) => (
+                      <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => void onToggleListActive(l)}
+                        >
+                          {l.active ? 'Pause' : 'Activate'}
+                        </button>
+                        {!l.is_default && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            aria-label={`Delete price list ${l.name}`}
+                            onClick={() => void onDeleteList(l)}
+                          >
+                            <Trash2 size={13} aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
                     ),
                   },
                 ]}
@@ -316,8 +365,20 @@ export const PricingPage: React.FC = () => {
                   columns={[
                     {
                       key: 'variant',
-                      header: 'Variant ID',
-                      render: (e) => <span className="mono">{e.variant_id.slice(0, 8)}</span>,
+                      header: 'Variant / SKU',
+                      render: (e) => {
+                        const found = allVariants.find((v) => v.id === e.variant_id);
+                        return found ? (
+                          <span>
+                            <strong className="mono">{found.sku}</strong>{' '}
+                            <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                              {found.label}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="mono">{e.variant_id.slice(0, 8)}</span>
+                        );
+                      },
                     },
                     {
                       key: 'qty',

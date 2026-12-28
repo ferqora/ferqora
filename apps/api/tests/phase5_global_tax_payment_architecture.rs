@@ -181,7 +181,7 @@ async fn migration_v14_clean_install_rollback_and_v13_upgrade_preserve_zero_acti
         applied,
         vec![
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-            25, 26, 27, 28
+            25, 26, 27, 28, 29, 30, 31, 32, 33
         ]
     );
 
@@ -205,6 +205,11 @@ async fn migration_v14_clean_install_rollback_and_v13_upgrade_preserve_zero_acti
 
     // 2. Rollback 0023..0014 -> re-up via MigrationRunner
     for down_sql in [
+        include_str!("../../../db/migrations/0033_customer_portal_and_commerce_suite.down.sql"),
+        include_str!("../../../db/migrations/0032_production_indexes_and_oidc_pkce.down.sql"),
+        include_str!("../../../db/migrations/0031_wave6_media_wallets_automation.down.sql"),
+        include_str!("../../../db/migrations/0030_wave5_roadmap_closure.down.sql"),
+        include_str!("../../../db/migrations/0029_wave4_vn_sea_commerce_workflows.down.sql"),
         include_str!(
             "../../../db/migrations/0028_wave3_enterprise_sso_scim_einvoicing_siem.down.sql"
         ),
@@ -289,7 +294,7 @@ async fn migration_v14_clean_install_rollback_and_v13_upgrade_preserve_zero_acti
         .expect("v13 -> v16 live upgrade");
     assert_eq!(
         upgraded,
-        vec![14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
+        vec![14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]
     );
 
     let (presentment_ccy, tax_minor): (Option<String>, i64) =

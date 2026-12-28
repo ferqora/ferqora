@@ -243,3 +243,73 @@ export function buildJsonLdGraph(
     }),
   };
 }
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * Renders server-side crawlable `<head>` tags (title, description, OpenGraph, Twitter,
+ * canonical, hreflang alternates, and JSON-LD) for SSR / Edge HTML injection.
+ */
+export function renderSeoHeadHtml(meta: SeoMetadata, origin: string): string {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  const lines: string[] = [
+    `<title>${escapeHtmlAttr(meta.title)}</title>`,
+    `<meta name="description" content="${escapeHtmlAttr(meta.description)}" />`,
+    `<meta property="og:title" content="${escapeHtmlAttr(meta.title)}" />`,
+    `<meta property="og:description" content="${escapeHtmlAttr(meta.description)}" />`,
+    `<meta property="og:type" content="${escapeHtmlAttr(meta.ogType ?? 'website')}" />`,
+    `<meta name="twitter:card" content="${meta.ogImage ? 'summary_large_image' : 'summary'}" />`,
+    `<meta name="twitter:title" content="${escapeHtmlAttr(meta.title)}" />`,
+    `<meta name="twitter:description" content="${escapeHtmlAttr(meta.description)}" />`,
+  ];
+
+  if (meta.locale) {
+    lines.push(
+      `<meta property="og:locale" content="${escapeHtmlAttr(meta.locale.replace('-', '_'))}" />`
+    );
+  }
+  if (meta.robots) {
+    lines.push(`<meta name="robots" content="${escapeHtmlAttr(meta.robots)}" />`);
+  }
+  if (meta.ogImage) {
+    lines.push(`<meta property="og:image" content="${escapeHtmlAttr(meta.ogImage)}" />`);
+    lines.push(`<meta name="twitter:image" content="${escapeHtmlAttr(meta.ogImage)}" />`);
+  }
+  if (meta.canonicalPath) {
+    const cleanPath = meta.canonicalPath.startsWith('/') ? meta.canonicalPath : `/${meta.canonicalPath}`;
+    const defLocale = meta.defaultLocale ?? 'en-US';
+    const isNonDefaultLocale =
+      Boolean(meta.locale) && meta.locale!.toLowerCase() !== defLocale.toLowerCase();
+    const canonicalHref = isNonDefaultLocale
+      ? `${cleanOrigin}/${encodeURIComponent(meta.locale!)}${cleanPath === '/' ? '' : cleanPath}`
+      : `${cleanOrigin}${cleanPath}`;
+    lines.push(`<link rel="canonical" href="${escapeHtmlAttr(canonicalHref)}" />`);
+
+    if (meta.enabledLocales && meta.enabledLocales.length > 0) {
+      const suffix = cleanPath === '/' ? '' : cleanPath;
+      for (const loc of meta.enabledLocales) {
+        const href =
+          loc.toLowerCase() === defLocale.toLowerCase()
+            ? `${cleanOrigin}${cleanPath}`
+            : `${cleanOrigin}/${encodeURIComponent(loc)}${suffix}`;
+        lines.push(
+          `<link rel="alternate" hreflang="${escapeHtmlAttr(loc)}" href="${escapeHtmlAttr(href)}" />`
+        );
+      }
+      lines.push(
+        `<link rel="alternate" hreflang="x-default" href="${escapeHtmlAttr(`${cleanOrigin}${cleanPath}`)}" />`
+      );
+    }
+  }
+  if (meta.jsonLd) {
+    const safeJson = JSON.stringify(meta.jsonLd).replace(/</g, '\\u003c');
+    lines.push(`<script type="application/ld+json">${safeJson}</script>`);
+  }
+  return lines.join('\n');
+}

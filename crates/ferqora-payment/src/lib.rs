@@ -15,9 +15,11 @@ pub mod provider_architecture;
 pub mod stripe_client;
 pub mod stripe_config;
 pub mod stripe_ops;
+pub mod vietqr;
 
 pub use extended_adapters::*;
 pub use gift_cards::*;
+pub use vietqr::*;
 
 pub use capabilities::{
     validate_payment_intent_for_provider, CurrencyCapability, PaymentProviderCapabilities,

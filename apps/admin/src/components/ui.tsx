@@ -1,27 +1,75 @@
 import React, { useEffect, useRef } from 'react';
 import { AlertCircle, RefreshCw, X } from 'lucide-react';
 import type { FormattedApiError } from '../lib/sdk';
+import { useAdminI18n } from '../features/i18n/AdminI18nContext';
+
+const ADMIN_TITLE_VI: Readonly<Record<string, string>> = {
+  'Operations Overview': 'Tổng quan vận hành',
+  'Store Setup Guide': 'Hướng dẫn thiết lập cửa hàng',
+  'Store Launch Checklist': 'Danh sách kiểm tra mở cửa hàng',
+  Orders: 'Đơn hàng',
+  'Order Detail': 'Chi tiết đơn hàng',
+  Products: 'Sản phẩm',
+  'New Product': 'Thêm sản phẩm mới',
+  'Edit Product': 'Chỉnh sửa sản phẩm',
+  Categories: 'Danh mục sản phẩm',
+  Inventory: 'Kho hàng & Tồn kho',
+  Fulfillment: 'Giao hàng & Đóng gói',
+  Returns: 'Trả hàng & Hoàn tiền',
+  Customers: 'Khách hàng',
+  Pricing: 'Bảng giá & Chiết khấu',
+  Promotions: 'Khuyến mãi & Mã giảm giá',
+  'Online Store & Themes': 'Website & Giao diện',
+  'Installed Apps': 'Ứng dụng & Mở rộng',
+  Webhooks: 'Webhooks tích hợp',
+  'Store Settings': 'Cài đặt cửa hàng',
+  'Email Notifications': 'Thông báo Email giao dịch',
+  'Markets & Regional Access': 'Thị trường & Khu vực bán hàng',
+  Localization: 'Đa ngôn ngữ & Bản địa hóa',
+  'FX & Currency Conversion': 'Tỷ giá & Đa tiền tệ',
+  Shipping: 'Cài đặt Vận chuyển',
+  Taxes: 'Cài đặt Thuế',
+  'Tax & Payment Architecture': 'Kiến trúc Thuế & Thanh toán toàn cầu',
+  'Privacy & Data Governance': 'Quyền riêng tư & Dữ liệu cá nhân',
+  'Global Market Readiness': 'Đánh giá Sẵn sàng Thị trường Toàn cầu',
+  'Activity Log': 'Nhật ký hoạt động (Audit Log)',
+  'Wave 2 Community v1.1 Operations': 'Vận hành mở rộng v1.1',
+  'Community v1.1 Operations': 'Vận hành mở rộng v1.1',
+  'Wave 3 Enterprise v2.0 Console': 'Quản trị Doanh nghiệp v2.0',
+  'Enterprise v2.0 Workspace': 'Quản trị Doanh nghiệp v2.0',
+};
 
 export const PageHeader: React.FC<{
   title: string;
   subtitle?: string;
   actions?: React.ReactNode;
-}> = ({ title, subtitle, actions }) => (
-  <header className="page-header">
-    <div>
-      <h1 className="page-title">{title}</h1>
-      {subtitle && <p className="page-subtitle">{subtitle}</p>}
-    </div>
-    {actions && <div className="page-actions">{actions}</div>}
-  </header>
-);
+}> = ({ title, subtitle, actions }) => {
+  const { locale } = useAdminI18n();
+  const displayTitle = locale === 'vi-VN' ? (ADMIN_TITLE_VI[title] ?? title) : title;
+  return (
+    <header className="page-header">
+      <div>
+        <h1 className="page-title">{displayTitle}</h1>
+        {subtitle && <p className="page-subtitle">{subtitle}</p>}
+      </div>
+      {actions && <div className="page-actions">{actions}</div>}
+    </header>
+  );
+};
 
 export type BadgeVariant = 'success' | 'warning' | 'danger' | 'neutral';
 
-export const Badge: React.FC<{ variant?: BadgeVariant; children: React.ReactNode }> = ({
-  variant = 'neutral',
-  children,
-}) => <span className={`badge badge-${variant}`}>{children}</span>;
+export const Badge: React.FC<{
+  variant?: BadgeVariant;
+  dot?: boolean;
+  children: React.ReactNode;
+  'data-testid'?: string;
+}> = ({ variant = 'neutral', dot = false, children, 'data-testid': testId }) => (
+  <span className={`badge badge-${variant}`} data-testid={testId}>
+    {dot && <span className="status-dot" aria-hidden="true" />}
+    {children}
+  </span>
+);
 
 export function statusVariant(status: string | null | undefined): BadgeVariant {
   const s = (status ?? '').toLowerCase();
@@ -38,6 +86,7 @@ export function statusVariant(status: string | null | undefined): BadgeVariant {
       'live',
       'published',
       'approved',
+      'validated',
       'restock',
     ].includes(s)
   ) {
@@ -87,7 +136,9 @@ export function statusVariant(status: string | null | undefined): BadgeVariant {
 }
 
 export const StatusBadge: React.FC<{ status: string | null | undefined }> = ({ status }) => (
-  <Badge variant={statusVariant(status)}>{(status ?? 'unknown').replace(/_/g, ' ')}</Badge>
+  <Badge variant={statusVariant(status)} dot>
+    {(status ?? 'unknown').replace(/_/g, ' ')}
+  </Badge>
 );
 
 export const ErrorBanner: React.FC<{
@@ -137,11 +188,11 @@ export const EmptyState: React.FC<{
   action?: React.ReactNode;
 }> = ({ title, description, action }) => (
   <div className="empty-state">
-    <h3 style={{ fontSize: '1rem', fontWeight: 650 }}>{title}</h3>
-    <p style={{ color: 'var(--text-secondary)', marginTop: 6, maxWidth: 460, marginInline: 'auto' }}>
+    <h3 style={{ fontSize: '0.98rem', fontWeight: 650 }}>{title}</h3>
+    <p style={{ color: 'var(--text-secondary)', marginTop: 6, maxWidth: 460, marginInline: 'auto', fontSize: '0.84rem' }}>
       {description}
     </p>
-    {action && <div style={{ marginTop: 16 }}>{action}</div>}
+    {action && <div style={{ marginTop: 14 }}>{action}</div>}
   </div>
 );
 
@@ -193,7 +244,7 @@ export const Modal: React.FC<{
         tabIndex={-1}
       >
         <div className="row-between" style={{ marginBottom: 16 }}>
-          <h2 id="fq-modal-title" style={{ fontSize: '1.15rem', fontWeight: 700 }}>
+          <h2 id="fq-modal-title" style={{ fontSize: '1.1rem', fontWeight: 700 }}>
             {title}
           </h2>
           <button

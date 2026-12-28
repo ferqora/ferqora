@@ -777,3 +777,154 @@ async fn worker_binary_refuses_superuser_and_startup_migrations_in_production() 
         .await;
     pool.close().await;
 }
+
+#[tokio::test]
+async fn worker_wave6_vietqr_expiry_and_zalo_zns_auto_dispatch() {
+    use ferqora_extension::{PgZaloZnsRepository, UpsertZaloZnsConfigInput};
+    use ferqora_foundation::{CurrencyCode, RequestId, UserId};
+    use ferqora_store::{PgStoreRepository, StoreScopeGuard};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let pool = setup_pool().await;
+    let suffix = &Uuid::new_v4().simple().to_string()[..10];
+    let (store_id, channel_id) = PgStoreRepository::create_store_with_default_channel(
+        &pool,
+        &format!("wrk-w6-{suffix}"),
+        "Worker Wave6 VN",
+        CurrencyCode::VND,
+    )
+    .await
+    .expect("create VN store");
+
+    // Create a real order + expired VietQR intent (expires_at = now() - 1h)
+    let order_id = Uuid::new_v4();
+    sqlx::query(
+        r#"
+        INSERT INTO orders (
+            id, store_id, channel_id, order_number, customer_email, tax_inclusive,
+            order_status, payment_status, fulfillment_status, return_status,
+            currency, subtotal_minor, discount_minor, shipping_minor, tax_minor, total_minor
+        ) VALUES ($1, $2, $3, $4, 'khach@w6.vn', false, 'placed', 'pending', 'unfulfilled', 'none', 'VND', 250000, 0, 0, 0, 250000)
+        "#,
+    )
+    .bind(order_id)
+    .bind(store_id.as_uuid())
+    .bind(channel_id.as_uuid())
+    .bind(format!("ORD-W6-{suffix}"))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let vq_id = Uuid::new_v4();
+    sqlx::query(
+        r#"
+        INSERT INTO vietqr_payment_intents (
+            id, store_id, order_id, transfer_code, bank_bin, account_number, account_name,
+            amount_minor, currency, emvco_qr_payload, qr_image_url, status, expires_at
+        ) VALUES ($1, $2, $3, $4, '970422', '0123456789', 'FERQORA', 250000, 'VND', '000201', 'https://img.vietqr.io/test', 'pending', now() - interval '1 hour')
+        "#,
+    )
+    .bind(vq_id)
+    .bind(store_id.as_uuid())
+    .bind(order_id)
+    .bind(format!("FQW6{suffix}"))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Start local Zalo ZNS HTTP receiver
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let zns_addr = listener.local_addr().unwrap();
+    let zns_server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut buf = vec![0_u8; 4096];
+        let _ = stream.read(&mut buf).await.unwrap();
+        let body = r#"{"error":0,"message":"Success","data":{"msg_id":"zns_w6_999"}}"#;
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        stream.write_all(resp.as_bytes()).await.unwrap();
+    });
+
+    // Seed enabled Zalo ZNS config using real staff user
+    let actor_uid = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO users (id, email, password_hash, full_name, status) VALUES ($1, $2, '$test$', 'Staff W6', 'active')",
+    )
+    .bind(actor_uid)
+    .bind(format!("staff-w6-{suffix}@ferqora.vn"))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let master_key = b"worker_wave6_master_key_32_bytes_000".to_vec();
+    PgZaloZnsRepository::upsert_config(
+        &pool,
+        StoreScopeGuard::new(store_id),
+        UserId::from_uuid(actor_uid),
+        RequestId::new(),
+        &master_key,
+        &UpsertZaloZnsConfigInput {
+            enabled: true,
+            oa_id: "2839401928374".to_string(),
+            api_base_url: Some(format!("http://{zns_addr}")),
+            access_token: Some("zns_live_w6_tok".to_string()),
+            templates: Some(serde_json::json!({ "order_confirmed": "241501" })),
+        },
+    )
+    .await
+    .unwrap();
+
+    // Enqueue outbox event order.placed with customer_phone
+    let mut tx = pool.begin().await.unwrap();
+    PgOutboxRepository::enqueue_in_tx(
+        &mut tx,
+        &NewOutboxEvent {
+            store_id,
+            event_type: "order.placed".to_string(),
+            aggregate_type: "order".to_string(),
+            aggregate_id: order_id,
+            correlation_id: None,
+            payload: serde_json::json!({
+                "order_id": order_id,
+                "customer_phone": "0901234567",
+                "order_number": format!("ORD-W6-{suffix}"),
+            }),
+            max_attempts: 3,
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let worker = WorkerEngine::new(pool.clone(), 50, Arc::new(DefaultOutboxDispatcher))
+        .with_default_email_delivery(master_key, 1, false);
+    let metrics = worker.run_tick().await.unwrap();
+    assert!(metrics.vietqr_intents_expired >= 1);
+    assert_eq!(metrics.zalo_zns_auto_sent, 1);
+
+    let vq_status: String =
+        sqlx::query_scalar("SELECT status FROM vietqr_payment_intents WHERE id = $1")
+            .bind(vq_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(vq_status, "expired");
+
+    let zns_sent: (String, Option<String>) = sqlx::query_as(
+        "SELECT status, provider_msg_id FROM zalo_zns_deliveries WHERE store_id = $1 AND order_id = $2",
+    )
+    .bind(store_id.as_uuid())
+    .bind(order_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(zns_sent.0, "sent");
+    assert_eq!(zns_sent.1.as_deref(), Some("zns_w6_999"));
+
+    zns_server.await.unwrap();
+    pool.close().await;
+}

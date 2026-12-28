@@ -150,7 +150,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return true;
       }
       return new Promise<boolean>((resolve) => {
-        setPendingStepUp({ actionLabel, resolve });
+        setPendingStepUp((prev) => {
+          prev?.resolve(false);
+          return { actionLabel, resolve };
+        });
       });
     },
     [user?.step_up_verified_until]

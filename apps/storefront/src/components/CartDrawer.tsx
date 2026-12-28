@@ -1,14 +1,16 @@
 import React, { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ShoppingBag, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ShoppingBag, Truck, X } from 'lucide-react';
 import { useCart } from '../features/cart/CartContext';
+import { useI18n } from '../features/i18n/I18nContext';
 import { useStorefront } from '../features/theme/ThemeContext';
 import { formatMoney } from '../lib/money';
 import { CartLineItem } from './CartLineItem';
 import { PromotionCodeInput } from './PromotionCodeInput';
 
 export function CartDrawer(): React.JSX.Element | null {
-  const { config } = useStorefront();
+  const { config, theme } = useStorefront();
+  const { locale, localizePath } = useI18n();
   const {
     cart,
     drawerOpen,
@@ -42,6 +44,12 @@ export function CartDrawer(): React.JSX.Element | null {
   if (!drawerOpen) return null;
 
   const hasLines = Boolean(cart && cart.lines.length > 0);
+  const threshold = theme.components.freeShippingThresholdMinor;
+  const subtotalMinor = cart?.subtotal.amount_minor ?? 0;
+  const currency = cart?.subtotal.currency ?? config.defaultCurrency;
+  const showShippingMeter = hasLines && threshold > 0 && currency === config.defaultCurrency;
+  const remainingMinor = Math.max(0, threshold - subtotalMinor);
+  const progressPct = threshold > 0 ? Math.min(100, Math.round((subtotalMinor / threshold) * 100)) : 100;
 
   return (
     <div
@@ -60,8 +68,8 @@ export function CartDrawer(): React.JSX.Element | null {
       >
         <div className="sf-drawer-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ShoppingBag size={20} aria-hidden="true" />
-            <h2 style={{ fontSize: 18 }}>Your Cart ({itemCount})</h2>
+            <ShoppingBag size={19} aria-hidden="true" />
+            <h2 style={{ fontSize: 17 }}>Your Cart ({itemCount})</h2>
           </div>
           <button
             ref={closeBtnRef}
@@ -75,6 +83,35 @@ export function CartDrawer(): React.JSX.Element | null {
         </div>
 
         <div className="sf-drawer-body">
+          {showShippingMeter ? (
+            <div className="sf-shipping-meter" aria-label="Complimentary shipping progress">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {remainingMinor === 0 ? (
+                  <>
+                    <CheckCircle2 size={15} color="var(--sf-success-text)" aria-hidden="true" />
+                    <span>
+                      You unlocked <strong>complimentary standard shipping</strong>.
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Truck size={15} color="var(--sf-accent-warm)" aria-hidden="true" />
+                    <span>
+                      Add{' '}
+                      <strong className="sf-tabular">
+                        {formatMoney({ amount_minor: remainingMinor, currency }, locale)}
+                      </strong>{' '}
+                      more for complimentary shipping.
+                    </span>
+                  </>
+                )}
+              </div>
+              <div className="sf-shipping-track">
+                <div className="sf-shipping-fill" style={{ width: `${progressPct}%` }} />
+              </div>
+            </div>
+          ) : null}
+
           {error ? (
             <div className="sf-alert sf-alert-error" role="alert">
               <span style={{ flex: 1 }}>{error}</span>
@@ -95,9 +132,9 @@ export function CartDrawer(): React.JSX.Element | null {
               <ShoppingBag size={30} strokeWidth={1.6} aria-hidden="true" />
               <p style={{ margin: 0, fontWeight: 600 }}>Your cart is empty</p>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--sf-text-secondary)' }}>
-                Browse the catalog to add physical or digital items.
+                Browse the catalog to add physical goods or instant digital editions.
               </p>
-              <Link to="/products" className="sf-btn sf-btn-primary" onClick={closeDrawer}>
+              <Link to={localizePath('/products')} className="sf-btn sf-btn-primary" onClick={closeDrawer}>
                 Explore products
               </Link>
             </div>
@@ -107,7 +144,7 @@ export function CartDrawer(): React.JSX.Element | null {
                 <CartLineItem
                   key={line.id}
                   line={line}
-                  locale={config.defaultLocale}
+                  locale={locale}
                   disabled={mutating}
                   onUpdateQty={(id, nextQty) => void updateLineQuantity(id, nextQty)}
                   onRemove={(id) => void removeLine(id)}
@@ -132,15 +169,15 @@ export function CartDrawer(): React.JSX.Element | null {
             <div>
               <div className="sf-summary-row">
                 <span>Subtotal</span>
-                <span className="sf-tabular" style={{ fontWeight: 600 }}>
-                  {formatMoney(cart.subtotal, config.defaultLocale)}
+                <span className="sf-tabular" style={{ fontWeight: 700 }}>
+                  {formatMoney(cart.subtotal, locale)}
                 </span>
               </div>
               {cart.discount_total.amount_minor > 0 ? (
                 <div className="sf-summary-row" style={{ color: 'var(--sf-success-text)' }}>
                   <span>Discounts</span>
                   <span className="sf-tabular" style={{ fontWeight: 600 }}>
-                    -{formatMoney(cart.discount_total, config.defaultLocale)}
+                    -{formatMoney(cart.discount_total, locale)}
                   </span>
                 </div>
               ) : null}
@@ -151,7 +188,7 @@ export function CartDrawer(): React.JSX.Element | null {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <Link
-                to="/checkout"
+                to={localizePath('/checkout')}
                 className="sf-btn sf-btn-primary sf-btn-full"
                 onClick={closeDrawer}
                 data-testid="drawer-checkout-link"
@@ -160,7 +197,7 @@ export function CartDrawer(): React.JSX.Element | null {
                 <ArrowRight size={16} aria-hidden="true" />
               </Link>
               <Link
-                to="/cart"
+                to={localizePath('/cart')}
                 className="sf-btn sf-btn-secondary sf-btn-full"
                 onClick={closeDrawer}
               >

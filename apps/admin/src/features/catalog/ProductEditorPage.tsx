@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ImagePlus, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowLeft, ImagePlus, Plus, Save, Trash2, Upload } from 'lucide-react';
 import type { AdminCategoryItem, Product } from '@ferqora/sdk';
 import { useAuth } from '../auth/AuthContext';
+import { useAdminI18n } from '../i18n/AdminI18nContext';
 import { useToast } from '../../components/ToastContext';
 import { createIdempotencyKey, extractApiError, type FormattedApiError } from '../../lib/sdk';
 import { formatMoney, parseMoneyToMinor } from '../../lib/money';
@@ -23,8 +24,11 @@ export const ProductEditorPage: React.FC = () => {
   const isNew = !productId || productId === 'new';
   const navigate = useNavigate();
   const { client, user } = useAuth();
+  const { locale } = useAdminI18n();
+  const isVi = locale === 'vi-VN';
   const { pushToast } = useToast();
   const currency = user?.store_currency ?? 'USD';
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   const [product, setProduct] = useState<Product | null>(null);
   const [categories, setCategories] = useState<readonly AdminCategoryItem[]>([]);
@@ -54,8 +58,20 @@ export const ProductEditorPage: React.FC = () => {
   const [mediaUrl, setMediaUrl] = useState('');
   const [mediaMime, setMediaMime] = useState('image/webp');
   const [mediaAlt, setMediaAlt] = useState('');
+  const [mediaByteSize, setMediaByteSize] = useState<number>(1024);
+  const [mediaSha256, setMediaSha256] = useState<string>('');
+  const [mediaStorageKey, setMediaStorageKey] = useState<string>('');
   const [attrKey, setAttrKey] = useState('');
   const [attrValue, setAttrValue] = useState('');
+
+  // Persisted variant CRUD state (existing product)
+  const [newVarSku, setNewVarSku] = useState('');
+  const [newVarTitle, setNewVarTitle] = useState('');
+  const [newVarPrice, setNewVarPrice] = useState('49.00');
+  const [newVarWeight, setNewVarWeight] = useState('250');
+  const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
+  const [editVarTitle, setEditVarTitle] = useState('');
+  const [editVarPrice, setEditVarPrice] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -74,6 +90,10 @@ export const ProductEditorPage: React.FC = () => {
       setHandle(p.handle);
       setDescriptionHtml(p.description_html ?? '');
       setStatus(p.status);
+      const existingCatIds = (p.categories ?? []).map((c) => c.id);
+      if (existingCatIds.length > 0) {
+        setSelectedCategoryIds(existingCatIds);
+      }
     } catch (err) {
       setError(extractApiError(err));
     } finally {
@@ -146,17 +166,29 @@ export const ProductEditorPage: React.FC = () => {
     if (!product || !mediaUrl.trim()) return;
     setError(null);
     try {
+      let digest = mediaSha256.trim();
+      if (digest.length !== 64 && typeof crypto !== 'undefined' && crypto.subtle) {
+        const encoded = new TextEncoder().encode(mediaUrl.trim());
+        const hashBuf = await crypto.subtle.digest('SHA-256', encoded);
+        digest = Array.from(new Uint8Array(hashBuf))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+      }
       await client.adminAddProductMedia(product.id, {
-        storage_key: `products/${product.id}/${Date.now()}.webp`,
+        storage_key: mediaStorageKey.trim() || `products/${product.id}/${Date.now()}.webp`,
         public_url: mediaUrl.trim(),
         mime_type: mediaMime as 'image/jpeg' | 'image/png' | 'image/webp' | 'image/avif',
-        byte_size: 48000,
+        byte_size: Math.max(1, mediaByteSize),
         alt_text: mediaAlt.trim() || product.title,
-        sha256_hex: '0'.repeat(64),
+        sha256_hex: digest.length === 64 ? digest : 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
       });
       setMediaUrl('');
       setMediaAlt('');
+      setMediaSha256('');
+      setMediaStorageKey('');
+      setMediaByteSize(1024);
       pushToast('Product media added.', 'success');
+      await load();
     } catch (err) {
       setError(extractApiError(err));
     }
@@ -191,6 +223,79 @@ export const ProductEditorPage: React.FC = () => {
     }
   };
 
+  const handleDeleteProduct = async () => {
+    if (!product) return;
+    setError(null);
+    try {
+      await client.adminDeleteProduct(product.id);
+      pushToast(`Product "${product.title}" archived/deleted.`, 'default');
+      navigate('/products', { replace: true });
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
+  const handleAddPersistedVariant = async () => {
+    if (!product || !newVarSku.trim()) return;
+    const minor = parseMoneyToMinor(newVarPrice, currency);
+    if (minor === null || minor < 0) {
+      setError(extractApiError(new Error('Variant price must be a valid non-negative amount')));
+      return;
+    }
+    setError(null);
+    try {
+      await client.adminCreateProductVariant(product.id, {
+        sku: newVarSku.trim(),
+        title: newVarTitle.trim() || 'Variant',
+        price_minor: minor,
+        currency,
+        weight_grams: Math.max(0, Number.parseInt(newVarWeight || '0', 10) || 0),
+        requires_shipping: true,
+        track_inventory: true,
+      });
+      setNewVarSku('');
+      setNewVarTitle('');
+      pushToast('Variant added to product.', 'success');
+      await load();
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
+  const handleSaveVariantEdit = async (variantId: string) => {
+    if (!product) return;
+    const minor = parseMoneyToMinor(editVarPrice, currency);
+    if (minor === null || minor < 0) {
+      setError(extractApiError(new Error('Variant price must be a valid non-negative amount')));
+      return;
+    }
+    setError(null);
+    try {
+      await client.adminUpdateProductVariant(product.id, variantId, {
+        title: editVarTitle.trim() || undefined,
+        price_minor: minor,
+        currency,
+      });
+      setEditingVariantId(null);
+      pushToast('Variant updated.', 'success');
+      await load();
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
+  const handleDeleteVariant = async (variantId: string, sku: string) => {
+    if (!product) return;
+    setError(null);
+    try {
+      await client.adminDeleteProductVariant(product.id, variantId);
+      pushToast(`Variant "${sku}" deleted.`, 'default');
+      await load();
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
   return (
     <div className="stack-lg">
       <PageHeader
@@ -203,6 +308,16 @@ export const ProductEditorPage: React.FC = () => {
         actions={
           <div className="row">
             {product && <StatusBadge status={product.status} />}
+            {product && (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={() => void handleDeleteProduct()}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                Delete Product
+              </button>
+            )}
             <Link to="/products" className="btn btn-secondary btn-sm">
               <ArrowLeft size={14} aria-hidden="true" />
               Back to Products
@@ -469,36 +584,144 @@ export const ProductEditorPage: React.FC = () => {
                 ))}
               </div>
             ) : product ? (
-              <div className="card stack-sm">
-                <h2 className="card-title">Persisted Variants</h2>
+              <div className="card stack-md">
+                <h2 className="card-title">Persisted Variants ({product.variants.length})</h2>
                 {product.variants.map((v) => (
                   <div
                     key={v.id}
-                    className="row-between"
+                    className="stack-xs"
                     style={{
                       padding: 12,
                       border: '1px solid var(--border-subtle)',
                       borderRadius: 'var(--radius-sm)',
                     }}
                   >
-                    <div>
-                      <div className="mono" style={{ fontWeight: 600 }}>
-                        {v.sku}
+                    <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                      <div>
+                        <div className="mono" style={{ fontWeight: 600 }}>
+                          {v.sku}
+                        </div>
+                        <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                          {v.title} &bull; ID: <span className="mono">{v.id}</span>
+                        </div>
                       </div>
-                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                        {v.title} &bull; ID: <span className="mono">{v.id}</span>
+                      <div className="row" style={{ gap: 6 }}>
+                        <span className="num" style={{ fontWeight: 700 }}>
+                          {formatMoney(v.price.amount_minor, v.price.currency)}
+                        </span>
+                        <Badge variant={(v.available_quantity ?? 0) > 0 ? 'success' : 'warning'}>
+                          {v.available_quantity ?? 0} avail
+                        </Badge>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            setEditingVariantId(v.id);
+                            setEditVarTitle(v.title);
+                            setEditVarPrice(
+                              v.price.currency === 'VND' || v.price.currency === 'JPY'
+                                ? String(v.price.amount_minor)
+                                : (v.price.amount_minor / 100).toFixed(2)
+                            );
+                          }}
+                        >
+                          Edit
+                        </button>
+                        {product.variants.length > 1 && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            aria-label={`Delete variant ${v.sku}`}
+                            onClick={() => void handleDeleteVariant(v.id, v.sku)}
+                          >
+                            <Trash2 size={13} aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     </div>
-                    <div className="row">
-                      <span className="num" style={{ fontWeight: 700 }}>
-                        {formatMoney(v.price.amount_minor, v.price.currency)}
-                      </span>
-                      <Badge variant={(v.available_quantity ?? 0) > 0 ? 'success' : 'warning'}>
-                        {v.available_quantity ?? 0} avail
-                      </Badge>
-                    </div>
+                    {editingVariantId === v.id && (
+                      <div className="row" style={{ gap: 8, flexWrap: 'wrap', paddingTop: 6 }}>
+                        <input
+                          className="input"
+                          style={{ flex: 1, minWidth: 140 }}
+                          value={editVarTitle}
+                          onChange={(e) => setEditVarTitle(e.target.value)}
+                          placeholder="Variant title"
+                        />
+                        <input
+                          className="input mono"
+                          style={{ width: 130 }}
+                          value={editVarPrice}
+                          onChange={(e) => setEditVarPrice(e.target.value)}
+                          placeholder={`Price (${currency})`}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => void handleSaveVariantEdit(v.id)}
+                        >
+                          Save Variant
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setEditingVariantId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
+
+                <div
+                  className="stack-xs"
+                  style={{
+                    paddingTop: 12,
+                    borderTop: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <strong style={{ fontSize: '0.88rem' }}>Add New Variant</strong>
+                  <div className="grid-3">
+                    <input
+                      className="input mono"
+                      value={newVarSku}
+                      onChange={(e) => setNewVarSku(e.target.value)}
+                      placeholder="SKU (e.g. HOOD-XL-BLK)"
+                    />
+                    <input
+                      className="input"
+                      value={newVarTitle}
+                      onChange={(e) => setNewVarTitle(e.target.value)}
+                      placeholder="Title (e.g. Black / XL)"
+                    />
+                    <input
+                      className="input mono"
+                      value={newVarPrice}
+                      onChange={(e) => setNewVarPrice(e.target.value)}
+                      placeholder={`Price (${currency})`}
+                    />
+                  </div>
+                  <div className="row" style={{ gap: 8 }}>
+                    <input
+                      type="number"
+                      min={0}
+                      className="input mono"
+                      style={{ width: 140 }}
+                      value={newVarWeight}
+                      onChange={(e) => setNewVarWeight(e.target.value)}
+                      placeholder="Weight (g)"
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => void handleAddPersistedVariant()}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      Add Variant
+                    </button>
+                  </div>
+                </div>
               </div>
             ) : null}
 
@@ -549,10 +772,57 @@ export const ProductEditorPage: React.FC = () => {
             {!isNew && product && (
               <>
                 <form className="card stack-sm" onSubmit={handleAddMedia}>
-                  <h2 className="card-title">Attach Media</h2>
+                  <h2 className="card-title">{isVi ? 'Ảnh sản phẩm (Tải lên hoặc dán URL)' : 'Attach Media'}</h2>
+                  <div className="field">
+                    <label className="field-label" htmlFor="media-file-upload">
+                      <Upload size={13} aria-hidden="true" style={{ marginRight: 4 }} />
+                      {isVi ? 'Tải ảnh trực tiếp từ máy / điện thoại (PNG, JPG, WebP)' : 'Upload image directly from device (PNG, JPG, WebP)'}
+                    </label>
+                    <input
+                      id="media-file-upload"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      className="input"
+                      disabled={uploadingImage}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file || typeof client.adminUploadMedia !== 'function') return;
+                        setUploadingImage(true);
+                        setError(null);
+                        try {
+                          const dataUrl = await new Promise<string>((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = () => resolve(String(reader.result ?? ''));
+                            reader.onerror = () => reject(new Error('Failed to read file'));
+                            reader.readAsDataURL(file);
+                          });
+                          const uploaded = await client.adminUploadMedia({
+                            filename: file.name,
+                            content_base64: dataUrl,
+                          });
+                          setMediaUrl(uploaded.public_url);
+                          setMediaMime(uploaded.mime_type);
+                          setMediaByteSize(uploaded.size_bytes);
+                          setMediaSha256(uploaded.sha256);
+                          setMediaStorageKey(`media/${uploaded.id}/${uploaded.filename}`);
+                          if (!mediaAlt.trim()) setMediaAlt(file.name);
+                          pushToast(
+                            isVi
+                              ? `Đã tải ảnh "${uploaded.filename}" thành công!`
+                              : `Uploaded "${uploaded.filename}" cleanly!`,
+                            'success'
+                          );
+                        } catch (err) {
+                          setError(extractApiError(err));
+                        } finally {
+                          setUploadingImage(false);
+                        }
+                      }}
+                    />
+                  </div>
                   <div className="field">
                     <label className="field-label" htmlFor="media-url">
-                      HTTPS Media URL
+                      {isVi ? 'Đường dẫn ảnh (URL)' : 'HTTPS Media URL'}
                     </label>
                     <input
                       id="media-url"
@@ -595,6 +865,18 @@ export const ProductEditorPage: React.FC = () => {
                     <ImagePlus size={14} aria-hidden="true" />
                     Add Media Asset
                   </button>
+                  {product.media && product.media.length > 0 && (
+                    <div className="stack-xs" style={{ marginTop: 8 }}>
+                      <span className="field-hint">Attached Media ({product.media.length})</span>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                        {product.media.map((m) => (
+                          <div key={m.id} style={{ border: '1px solid var(--border-subtle)', borderRadius: 6, padding: 4, textAlign: 'center' }}>
+                            <img src={m.url} alt={m.alt_text ?? product.title} style={{ width: '100%', height: 56, objectFit: 'cover', borderRadius: 4 }} />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </form>
 
                 <form className="card stack-sm" onSubmit={handleSetAttribute}>

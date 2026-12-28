@@ -15,17 +15,23 @@ PUBLIC_DOMAIN="localhost"
 HTTP_PORT="8080"
 STORE_NAME="FERQORA Store"
 CURRENCY="USD"
+THEME_PRESET="dawn"
+APK_REPOSITORY_BASE="${APK_REPOSITORY_BASE:-}"
+SEED_DEMO=0
 SKIP_START=0
 
 for arg in "$@"; do
   case "$arg" in
     --non-interactive) NON_INTERACTIVE=1 ;;
     --skip-start) SKIP_START=1 ;;
+    --seed-demo) SEED_DEMO=1 ;;
     --env-file=*) ENV_FILE="${arg#*=}" ;;
     --domain=*) PUBLIC_DOMAIN="${arg#*=}" ;;
     --port=*) HTTP_PORT="${arg#*=}" ;;
     --store-name=*) STORE_NAME="${arg#*=}" ;;
     --currency=*) CURRENCY="${arg#*=}" ;;
+    --theme=*) THEME_PRESET="${arg#*=}" ;;
+    --apk-mirror=*) APK_REPOSITORY_BASE="${arg#*=}" ;;
     -h|--help)
       cat <<'USAGE'
 Usage: ./scripts/install-self-hosted.sh [OPTIONS]
@@ -35,6 +41,9 @@ Usage: ./scripts/install-self-hosted.sh [OPTIONS]
   --port=PORT           Public reverse proxy port (default: 8080)
   --store-name=NAME     Public storefront display name (default: FERQORA Store)
   --currency=CODE       3-letter ISO-4217 currency code (default: USD)
+  --theme=PRESET        Storefront theme preset: dawn (default), atelier, pulse, botanica
+  --apk-mirror=URL      Pinned Alpine APK mirror URL (required for reproducible Docker builds)
+  --seed-demo           Mark store for demo catalog & sample order seeding after bootstrap
   --skip-start          Generate & validate config only without building/starting containers
 USAGE
       exit 0
@@ -76,7 +85,37 @@ if [ "$NON_INTERACTIVE" -eq 0 ] && [ ! -f "$ENV_FILE" ]; then
   printf "Default currency (USD/EUR/GBP/VND/JPY) [%s]: " "$CURRENCY"
   read -r input_curr || true
   [ -n "${input_curr:-}" ] && CURRENCY="$input_curr"
+
+  printf "\nSelect Storefront Theme Preset:\n"
+  printf "  1) dawn     — Minimalist Editorial Commerce (Default)\n"
+  printf "  2) atelier  — Luxury Editorial Boutique (Serif & Alabaster)\n"
+  printf "  3) pulse    — Tech & Modern DTC (Dark Bento Hero & Cobalt)\n"
+  printf "  4) botanica — Organic Wellness & Artisanal Craft (Sage & Moss)\n"
+  printf "Choose theme [1-4 or name, default: %s]: " "$THEME_PRESET"
+  read -r input_theme || true
+  case "${input_theme:-}" in
+    1|dawn) THEME_PRESET="dawn" ;;
+    2|atelier) THEME_PRESET="atelier" ;;
+    3|pulse) THEME_PRESET="pulse" ;;
+    4|botanica) THEME_PRESET="botanica" ;;
+    "") ;;
+    *) echo "Unknown theme choice '${input_theme}', defaulting to dawn." ;;
+  esac
+
+  printf "Include KOVA Studio demo catalog & sample orders? [y/N]: "
+  read -r input_demo || true
+  case "${input_demo:-}" in
+    y|Y|yes|YES) SEED_DEMO=1 ;;
+  esac
 fi
+
+case "$THEME_PRESET" in
+  dawn|atelier|pulse|botanica) ;;
+  *)
+    echo "ERROR: Invalid --theme='$THEME_PRESET'. Expected one of: dawn, atelier, pulse, botanica." >&2
+    exit 1
+    ;;
+esac
 
 get_env_val() {
   # Reads the last non-comment assignment for $1 from $ENV_FILE without printing it
@@ -154,6 +193,11 @@ else
   umask 077
   cat > "$ENV_FILE" <<EOF
 FERQORA_ENV=production
+# self_hosted allows the instance owner to self-attest & enable markets in Admin/CLI.
+# Set to enterprise_strict for multi-tenant deployments requiring external 7-gate governance.
+FERQORA_GOVERNANCE_MODE=self_hosted
+FERQORA_RUN_MIGRATIONS_ON_STARTUP=false
+APK_REPOSITORY_BASE=${APK_REPOSITORY_BASE}
 FERQORA_HTTP_BIND=0.0.0.0
 FERQORA_HTTP_PORT=${HTTP_PORT}
 POSTGRES_USER=ferqora
@@ -171,6 +215,7 @@ FERQORA_TRUST_PROXY_HEADERS=true
 FERQORA_CORS_ALLOWED_ORIGINS=${CORS_ORIGIN}
 FERQORA_WORKER_BATCH_SIZE=25
 FERQORA_WORKER_POLL_INTERVAL_MS=1000
+FERQORA_MEDIA_DIR=/data/media
 FERQORA_PUBLIC_API_BASE_URL=/api/v1
 FERQORA_PUBLIC_PUBLISHABLE_KEY=
 FERQORA_PUBLIC_STORE_NAME=${STORE_NAME}
@@ -181,6 +226,12 @@ FERQORA_PUBLIC_SUPPORT_EMAIL=support@${PUBLIC_DOMAIN}
 EOF
   chmod 600 "$ENV_FILE"
   echo "Generated hardened environment file at $ENV_FILE (mode 600; secrets redacted)."
+fi
+
+if [ -z "$APK_REPOSITORY_BASE" ] && ! grep -q '^APK_REPOSITORY_BASE=.\+' "$ENV_FILE" 2>/dev/null; then
+  echo "ERROR: APK_REPOSITORY_BASE is required for reproducible Docker builds." >&2
+  echo "Pass --apk-mirror=https://... or bootstrap a local mirror via: python3 scripts/bootstrap_local_apk_mirror.py" >&2
+  exit 1
 fi
 
 docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" config --quiet
@@ -195,14 +246,20 @@ docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d --build
 echo "Waiting for FERQORA readiness..."
 docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T ferqora-api /usr/local/bin/ferqora doctor --api-url http://127.0.0.1:8080/readyz
 
-cat <<'NEXT'
+cat <<NEXT
 
 FERQORA stack is healthy! Next steps:
 1. Bootstrap your initial Owner Admin + Storefront Publishable Key (password via env, never CLI flag):
-   FERQORA_BOOTSTRAP_ADMIN_PASSWORD='<strong-password>' \
-     docker compose -f deploy/compose/docker-compose.yml exec -T -e FERQORA_BOOTSTRAP_ADMIN_PASSWORD ferqora-api \
+   FERQORA_BOOTSTRAP_ADMIN_PASSWORD='<strong-password>' \\
+     docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T -e FERQORA_BOOTSTRAP_ADMIN_PASSWORD ferqora-api \\
      ferqora bootstrap-admin --store-slug my-store --store-name "My Store" --email owner@example.com --full-name "Store Owner" --create-publishable-key
-2. Copy the printed `storefront_publishable_key` into FERQORA_PUBLIC_PUBLISHABLE_KEY in .env, then run:
-   docker compose -f deploy/compose/docker-compose.yml up -d storefront
-3. Enroll your TOTP MFA authenticator using `totp_secret_base32` and sign in at /admin/.
+2. Enable your selling markets (all standard countries or specific ISO-2 codes; also configurable in Admin -> Settings -> Markets):
+   docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T ferqora-api \\
+     ferqora markets enable --store-slug my-store --all --acknowledge-compliance --tax-bps 0
+3. Seed your chosen storefront theme (${THEME_PRESET}) + KOVA Studio demo catalog & sample orders (optional):
+   docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T ferqora-api \\
+     ferqora seed-demo --store-slug my-store --theme ${THEME_PRESET} --allow-production-demo
+4. Copy the printed storefront_publishable_key into FERQORA_PUBLIC_PUBLISHABLE_KEY in ${ENV_FILE}, then run:
+   docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d storefront
+5. Enroll your TOTP MFA authenticator using totp_secret_base32 and sign in at /admin/.
 NEXT

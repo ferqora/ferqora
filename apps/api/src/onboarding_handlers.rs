@@ -415,3 +415,49 @@ pub(crate) async fn handle_admin_update_onboarding(
 
     Ok((StatusCode::OK, Json(status)))
 }
+
+/// `POST /api/v1/admin/onboarding/seed-demo`
+pub(crate) async fn handle_admin_seed_demo(
+    State(state): State<ApiAppState>,
+    Extension(trace): Extension<RequestTraceContext>,
+    headers: HeaderMap,
+    Json(body): Json<crate::demo_seed::SeedDemoOptions>,
+) -> Result<impl IntoResponse, HttpAppError> {
+    if state.config.env.is_production_like() {
+        let explicitly_allowed = std::env::var("FERQORA_ALLOW_DEMO_SEED")
+            .ok()
+            .is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1");
+        if !explicitly_allowed {
+            return Err(HttpAppError::from_domain(
+                DomainError::Forbidden {
+                    code: "DEMO_SEED_DISABLED_IN_PRODUCTION",
+                    message: "Demo store seeding is disabled in staging/production environments"
+                        .to_string(),
+                },
+                trace.request_id,
+            ));
+        }
+    }
+    let principal = extract_staff_principal(&state.pool, &headers)
+        .await
+        .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
+    let scope = RbacPolicyEnforcer::authorize_staff(
+        &principal,
+        principal.store_id(),
+        PermissionScope::StoreManage,
+        Utc::now(),
+    )
+    .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
+
+    let report = crate::demo_seed::seed_demo_store(
+        &state.pool,
+        scope,
+        Some(staff_user_id(&principal)),
+        trace.request_id,
+        &body,
+    )
+    .await
+    .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
+
+    Ok((StatusCode::OK, Json(report)))
+}

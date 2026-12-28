@@ -1,0 +1,112 @@
+{
+  "theme_id": "ferqora-atelier",
+  "name": "Atelier — Luxury Editorial",
+  "theme_version": "2.0.0",
+  "compatibility_version": "^1.0.0",
+  "locale": "en-US",
+  "is_default_preset": false,
+  "category": "Luxury & High-Fashion",
+  "description": "Warm alabaster surfaces, classical serif typography, razor-sharp architectural corners, and lookbook 3:4 merchandising.",
+  "config": {
+    "tokens": {
+      "colors": {
+        "bg_canvas": "#FAF8F5",
+        "bg_surface": "#FFFFFF",
+        "bg_surface_muted": "#F2EDE6",
+        "border_subtle": "#E6DFD5",
+        "text_primary": "#1C1917",
+        "text_secondary": "#57534E",
+        "brand_primary": "#7C4D2B",
+        "brand_primary_hover": "#5E381D",
+        "text_on_brand": "#FFFFFF",
+        "accent_warm": "#8A5A32"
+      },
+      "typography": {
+        "heading_font": "Georgia, Iowan Old Style, Times New Roman, serif",
+        "body_font": "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
+        "mono_font": "JetBrains Mono, ui-monospace, monospace"
+      },
+      "radii": {
+        "card": "2px",
+        "button": "0px",
+        "input": "2px"
+      }
+    },
+    "sections": {
+      "announcement_bar": {
+        "type": "announcement_bar",
+        "enabled": true,
+        "text": "ATELIER EDITION · COMPLIMENTARY WHITE-GLOVE SHIPPING OVER $120 · CODE WELCOME15"
+      },
+      "hero": {
+        "type": "hero",
+        "eyebrow": "AUTUMN — WINTER LOOKBOOK",
+        "heading": "Timeless form, sculpted in stone and leather.",
+        "subheading": "Discover limited-run studio ceramics, full-grain leather goods, and architectural lighting tailored for quiet spaces.",
+        "cta_label": "Explore the Lookbook",
+        "cta_href": "/products",
+        "secondary_cta_label": "Ceramics & Living",
+        "secondary_cta_href": "/categories/ceramics-living",
+        "image_url": "/assets/demo/hero-atelier.webp"
+      },
+      "category_grid": {
+        "type": "category_grid",
+        "heading": "Curated Departments",
+        "subheading": "Numbered studio editions across living, carry, and scent."
+      },
+      "featured_products": {
+        "type": "featured_products",
+        "heading": "Signature Pieces",
+        "subheading": "Selected objects from our current studio archive.",
+        "limit": 8
+      },
+      "editorial_banner": {
+        "type": "editorial_banner",
+        "eyebrow": "THE ATELIER JOURNAL",
+        "heading": "Slow craftsmanship over seasonal excess.",
+        "body": "Each ceramic vessel is glazed by hand and fired at 1,280 degrees for natural mineral variation that makes no two pieces identical.",
+        "cta_label": "View Ceramics",
+        "cta_href": "/categories/ceramics-living",
+        "image_url": "/assets/demo/editorial-studio.webp"
+      },
+      "rich_text": {
+        "type": "rich_text",
+        "heading": "Private Client Care",
+        "body": "Transparent duties and taxes, complimentary gift packaging on physical parcels, and immediate digital archive delivery."
+      },
+      "footer_links": {
+        "type": "footer_links",
+        "tagline": "Architectural homeware, artisan ceramics, and heirloom leather goods.",
+        "copyright": "KOVA Atelier"
+      }
+    },
+    "layout": {
+      "preset": "atelier",
+      "header_sticky": true,
+      "header_style": "editorial",
+      "hero_style": "lookbook",
+      "card_aspect": "3/4",
+      "grid_columns_desktop": 4
+    },
+    "navigation": {
+      "show_search": true
+    },
+    "components": {
+      "quick_add": true,
+      "free_shipping_threshold_minor": 12000
+    },
+    "assets": [
+      {
+        "asset_key": "hero",
+        "url": "/assets/demo/hero-atelier.webp",
+        "mime_type": "image/webp",
+        "alt_text": "Warm architectural ceramic and leather studio arrangement"
+      }
+    ],
+    "responsive": {
+      "mobile_columns": 2,
+      "tablet_columns": 3,
+      "desktop_columns": 4
+    }
+  }
+}

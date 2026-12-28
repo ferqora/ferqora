@@ -42,6 +42,20 @@ const OrdersListPage = lazy(() =>
 const OrderDetailPage = lazy(() =>
   import('../features/orders/OrderDetailPage').then((m) => ({ default: m.OrderDetailPage }))
 );
+const DraftOrdersPage = lazy(() =>
+  import('../features/orders/DraftOrdersPage').then((m) => ({ default: m.DraftOrdersPage }))
+);
+const PosTerminalPage = lazy(() =>
+  import('../features/pos/PosTerminalPage').then((m) => ({ default: m.PosTerminalPage }))
+);
+const VnSeaOperationsPage = lazy(() =>
+  import('../features/vn-sea/VnSeaOperationsPage').then((m) => ({
+    default: m.VnSeaOperationsPage,
+  }))
+);
+const WorkflowsPage = lazy(() =>
+  import('../features/workflows/WorkflowsPage').then((m) => ({ default: m.WorkflowsPage }))
+);
 const InventoryPage = lazy(() =>
   import('../features/inventory/InventoryPage').then((m) => ({ default: m.InventoryPage }))
 );
@@ -113,6 +127,21 @@ const Wave2WorkspacePage = lazy(() =>
 const Wave3EnterprisePage = lazy(() =>
   import('../features/wave3/Wave3EnterprisePage').then((m) => ({
     default: m.Wave3EnterprisePage,
+  }))
+);
+const SalesChannelsApiKeysPage = lazy(() =>
+  import('../features/channels/SalesChannelsApiKeysPage').then((m) => ({
+    default: m.SalesChannelsApiKeysPage,
+  }))
+);
+const TeamRbacPage = lazy(() =>
+  import('../features/team/TeamRbacPage').then((m) => ({
+    default: m.TeamRbacPage,
+  }))
+);
+const CmsPagesPage = lazy(() =>
+  import('../features/content/CmsPagesPage').then((m) => ({
+    default: m.CmsPagesPage,
   }))
 );
 
@@ -256,6 +285,46 @@ export const AppRouter: React.FC = () => (
         }
       />
       <Route
+        path="draft-orders"
+        element={
+          <Suspense fallback={<LoadingSkeleton rows={5} />}>
+            <RequirePermission permission="orders.read">
+              <DraftOrdersPage />
+            </RequirePermission>
+          </Suspense>
+        }
+      />
+      <Route
+        path="pos"
+        element={
+          <Suspense fallback={<LoadingSkeleton rows={5} />}>
+            <RequirePermission permission="orders.read">
+              <PosTerminalPage />
+            </RequirePermission>
+          </Suspense>
+        }
+      />
+      <Route
+        path="workflows"
+        element={
+          <Suspense fallback={<LoadingSkeleton rows={5} />}>
+            <RequirePermission permission="store.read">
+              <WorkflowsPage />
+            </RequirePermission>
+          </Suspense>
+        }
+      />
+      <Route
+        path="settings/vn-sea"
+        element={
+          <Suspense fallback={<LoadingSkeleton rows={5} />}>
+            <RequirePermission permission="store.read">
+              <VnSeaOperationsPage />
+            </RequirePermission>
+          </Suspense>
+        }
+      />
+      <Route
         path="customers"
         element={
           <Suspense fallback={<LoadingSkeleton rows={5} />}>
@@ -366,6 +435,16 @@ export const AppRouter: React.FC = () => (
         }
       />
       <Route
+        path="content"
+        element={
+          <Suspense fallback={<LoadingSkeleton rows={5} />}>
+            <RequirePermission permission="store.read">
+              <CmsPagesPage />
+            </RequirePermission>
+          </Suspense>
+        }
+      />
+      <Route
         path="operations/v1-1"
         element={
           <Suspense fallback={<LoadingSkeleton rows={4} />}>
@@ -411,6 +490,26 @@ export const AppRouter: React.FC = () => (
           <Suspense fallback={<LoadingSkeleton rows={5} />}>
             <RequirePermission permission="store.read">
               <StoreSettingsPage />
+            </RequirePermission>
+          </Suspense>
+        }
+      />
+      <Route
+        path="settings/sales-channels"
+        element={
+          <Suspense fallback={<LoadingSkeleton rows={5} />}>
+            <RequirePermission permission="store.read">
+              <SalesChannelsApiKeysPage />
+            </RequirePermission>
+          </Suspense>
+        }
+      />
+      <Route
+        path="settings/team"
+        element={
+          <Suspense fallback={<LoadingSkeleton rows={5} />}>
+            <RequirePermission permission="store.read">
+              <TeamRbacPage />
             </RequirePermission>
           </Suspense>
         }

@@ -1,0 +1,232 @@
+# =============================================================================
+# FERQORA Production Public Demo Stack (`docker-compose.demo.yml`)
+#
+# Deploys the complete public showcase environment on a single VPS (2-4 vCPU / 4 GB RAM):
+# - Landing Page (`apps/web`) with live Demo links (`/demo`, `/vi/demo`)
+# - Live Storefront SSR (`apps/storefront/server.mjs`) with 4 theme presets & Customer Portal
+# - Live Merchant Admin SPA (`apps/admin`) with strictly opt-in 1-click Sandbox Demo Login
+# - Rust API (`FERQORA_PUBLIC_DEMO_MODE=true`) + Rust Background Worker + PostgreSQL 16
+# - Automated hourly sandbox refresh (`demo-reset`) + Nginx reverse proxy (`deploy/demo/nginx-demo.conf`)
+#
+# Quick start:
+#   cp .env.example .env && chmod 600 .env
+#   # Set FERQORA_WEB_SITE_URL=https://ferqora.app
+#   # Set FERQORA_DEMO_ORIGIN=https://demo.ferqora.app
+#   docker compose -f docker-compose.demo.yml up -d --build
+# =============================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:16bc17c64a573ef34162af9298258d1aec548232985b33ed7b1eac33ba35c229
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ferqora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-ferqora_demo}
+    volumes:
+      - ferqora_demo_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  demo-init:
+    build:
+      context: .
+      dockerfile: deploy/compose/Dockerfile.api
+      args:
+        APK_REPOSITORY_BASE: ${APK_REPOSITORY_BASE:?Set APK_REPOSITORY_BASE in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-ferqora}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ferqora_demo}
+      FERQORA_ENV: production
+      FERQORA_GOVERNANCE_MODE: self_hosted
+      FERQORA_MASTER_KEY: ${FERQORA_MASTER_KEY:?Set FERQORA_MASTER_KEY (min 32 chars)}
+      FERQORA_SESSION_SECRET: ${FERQORA_SESSION_SECRET:?Set FERQORA_SESSION_SECRET (min 32 chars)}
+      FERQORA_STRIPE_WEBHOOK_SECRET: ${FERQORA_STRIPE_WEBHOOK_SECRET:?Set FERQORA_STRIPE_WEBHOOK_SECRET}
+      FERQORA_BOOTSTRAP_ADMIN_PASSWORD: ${FERQORA_BOOTSTRAP_ADMIN_PASSWORD:?Set FERQORA_BOOTSTRAP_ADMIN_PASSWORD}
+      FERQORA_DEMO_STORE_SLUG: ${FERQORA_DEMO_STORE_SLUG:-kova-studio}
+      FERQORA_DEMO_STORE_NAME: ${FERQORA_DEMO_STORE_NAME:-KOVA Studio & Goods}
+      FERQORA_DEMO_THEME: ${FERQORA_DEMO_THEME:-dawn}
+    volumes:
+      - ./deploy/demo/demo-bootstrap.sh:/usr/local/bin/demo-bootstrap.sh:ro
+      - ferqora_demo_runtime:/run/ferqora-demo
+    entrypoint: ["/bin/sh", "/usr/local/bin/demo-bootstrap.sh"]
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/compose/Dockerfile.api
+      args:
+        APK_REPOSITORY_BASE: ${APK_REPOSITORY_BASE:?Set APK_REPOSITORY_BASE in .env}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      demo-init:
+        condition: service_completed_successfully
+    environment:
+      FERQORA_ENV: production
+      FERQORA_GOVERNANCE_MODE: self_hosted
+      FERQORA_PUBLIC_DEMO_MODE: "true"
+      FERQORA_DEMO_STORE_SLUG: ${FERQORA_DEMO_STORE_SLUG:-kova-studio}
+      FERQORA_TRUST_PROXY_HEADERS: "true"
+      DATABASE_URL: postgres://${POSTGRES_USER:-ferqora}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ferqora_demo}
+      FERQORA_BIND_ADDR: 0.0.0.0:8080
+      FERQORA_RUN_MIGRATIONS_ON_STARTUP: "false"
+      FERQORA_MASTER_KEY: ${FERQORA_MASTER_KEY:?Set FERQORA_MASTER_KEY (min 32 chars)}
+      FERQORA_SESSION_SECRET: ${FERQORA_SESSION_SECRET:?Set FERQORA_SESSION_SECRET (min 32 chars)}
+      FERQORA_STRIPE_WEBHOOK_SECRET: ${FERQORA_STRIPE_WEBHOOK_SECRET:?Set FERQORA_STRIPE_WEBHOOK_SECRET}
+      FERQORA_CORS_ALLOWED_ORIGINS: ${FERQORA_DEMO_ORIGIN:-https://demo.ferqora.app},${FERQORA_WEB_SITE_URL:-https://ferqora.app}
+      FERQORA_MEDIA_DIR: /data/media
+      FERQORA_MEDIA_PUBLIC_URL: ${FERQORA_DEMO_ORIGIN:-https://demo.ferqora.app}/api/v1/storefront/media
+    volumes:
+      - ferqora_demo_media:/data/media
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/compose/Dockerfile.worker
+      args:
+        APK_REPOSITORY_BASE: ${APK_REPOSITORY_BASE:?Set APK_REPOSITORY_BASE in .env}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      demo-init:
+        condition: service_completed_successfully
+    environment:
+      FERQORA_ENV: production
+      FERQORA_RUN_MIGRATIONS_ON_STARTUP: "false"
+      DATABASE_URL: postgres://${POSTGRES_USER:-ferqora}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ferqora_demo}
+      FERQORA_MASTER_KEY: ${FERQORA_MASTER_KEY:?Set FERQORA_MASTER_KEY (min 32 chars)}
+      FERQORA_WORKER_POLL_INTERVAL_MS: "2000"
+
+  demo-reset:
+    build:
+      context: .
+      dockerfile: deploy/compose/Dockerfile.api
+      args:
+        APK_REPOSITORY_BASE: ${APK_REPOSITORY_BASE:?Set APK_REPOSITORY_BASE in .env}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-ferqora}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ferqora_demo}
+      FERQORA_ENV: production
+      FERQORA_GOVERNANCE_MODE: self_hosted
+      FERQORA_MASTER_KEY: ${FERQORA_MASTER_KEY:?Set FERQORA_MASTER_KEY (min 32 chars)}
+      FERQORA_SESSION_SECRET: ${FERQORA_SESSION_SECRET:?Set FERQORA_SESSION_SECRET (min 32 chars)}
+      FERQORA_STRIPE_WEBHOOK_SECRET: ${FERQORA_STRIPE_WEBHOOK_SECRET:?Set FERQORA_STRIPE_WEBHOOK_SECRET}
+      FERQORA_DEMO_STORE_SLUG: ${FERQORA_DEMO_STORE_SLUG:-kova-studio}
+      FERQORA_DEMO_THEME: ${FERQORA_DEMO_THEME:-dawn}
+      FERQORA_DEMO_RESET_INTERVAL_SECS: ${FERQORA_DEMO_RESET_INTERVAL_SECS:-3600}
+    entrypoint:
+      [
+        "/bin/sh",
+        "-c",
+        "while true; do sleep \"$${FERQORA_DEMO_RESET_INTERVAL_SECS:-3600}\"; echo '[demo-reset] Re-seeding demo catalog, customers & CMS pages...'; /usr/local/bin/ferqora seed-demo --store-slug \"$${FERQORA_DEMO_STORE_SLUG:-kova-studio}\" --theme \"$${FERQORA_DEMO_THEME:-dawn}\" --json >/dev/null || true; done"
+      ]
+
+  storefront-ssr:
+    build:
+      context: .
+      dockerfile: deploy/compose/Dockerfile.storefront-ssr
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      PORT: "8082"
+      FERQORA_API_URL: http://api:8080/api/v1
+      FERQORA_PUBLIC_API_BASE_URL: /api/v1
+      FERQORA_STOREFRONT_DEFAULT_LOCALE: ${FERQORA_PUBLIC_LOCALE:-en-US}
+      FERQORA_STOREFRONT_DEFAULT_CURRENCY: ${FERQORA_PUBLIC_CURRENCY:-USD}
+      FERQORA_STORE_NAME: ${FERQORA_DEMO_STORE_NAME:-KOVA Studio & Goods}
+      FERQORA_STOREFRONT_ORIGIN: ${FERQORA_DEMO_ORIGIN:-https://demo.ferqora.app}
+    volumes:
+      - ferqora_demo_runtime:/run/ferqora-demo:ro
+    entrypoint:
+      [
+        "/bin/sh",
+        "-c",
+        "if [ -f /run/ferqora-demo/publishable.key ]; then export FERQORA_PUBLISHABLE_KEY=\"$(cat /run/ferqora-demo/publishable.key)\"; fi; exec node /app/server.mjs"
+      ]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8082/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+
+  admin:
+    build:
+      context: .
+      dockerfile: deploy/compose/Dockerfile.admin
+      args:
+        APK_REPOSITORY_BASE: ${APK_REPOSITORY_BASE:?Set APK_REPOSITORY_BASE in .env}
+        VITE_BASE_PATH: /admin/
+        VITE_STOREFRONT_URL: ${FERQORA_DEMO_ORIGIN:-https://demo.ferqora.app}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/compose/Dockerfile.web
+      args:
+        FERQORA_WEB_SITE_URL: ${FERQORA_WEB_SITE_URL:-https://ferqora.app}
+    restart: unless-stopped
+    environment:
+      PORT: "8083"
+      FERQORA_WEB_SITE_URL: ${FERQORA_WEB_SITE_URL:-https://ferqora.app}
+      FERQORA_DEMO_STOREFRONT_URL: ${FERQORA_DEMO_ORIGIN:-https://demo.ferqora.app}
+      FERQORA_DEMO_ADMIN_URL: ${FERQORA_DEMO_ORIGIN:-https://demo.ferqora.app}/admin
+      FERQORA_DEMO_API_URL: ${FERQORA_DEMO_ORIGIN:-https://demo.ferqora.app}/api/v1
+      FERQORA_TRUST_PROXY_HEADERS: "true"
+    volumes:
+      - ferqora_web_waitlist:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8083/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+
+  proxy:
+    build:
+      context: .
+      dockerfile: deploy/compose/Dockerfile.proxy
+      args:
+        APK_REPOSITORY_BASE: ${APK_REPOSITORY_BASE:?Set APK_REPOSITORY_BASE in .env}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      storefront-ssr:
+        condition: service_healthy
+      admin:
+        condition: service_started
+      web:
+        condition: service_healthy
+    volumes:
+      - ./deploy/demo/nginx-demo.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "${FERQORA_DEMO_HTTP_PORT:-8088}:8080"
+      - "${FERQORA_WEB_HTTP_PORT:-8089}:8089"
+
+volumes:
+  ferqora_demo_pg:
+  ferqora_demo_media:
+  ferqora_demo_runtime:
+  ferqora_web_waitlist:

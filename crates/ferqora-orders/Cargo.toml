@@ -11,14 +11,21 @@ workspace = true
 [dependencies]
 chrono.workspace = true
 ferqora-foundation.workspace = true
+ferqora-identity.workspace = true
 ferqora-inventory.workspace = true
 ferqora-observability.workspace = true
 ferqora-payment.workspace = true
 ferqora-promotion.workspace = true
 ferqora-store.workspace = true
 hex.workspace = true
+hmac.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
+subtle = "2.6"
 uuid.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

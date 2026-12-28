@@ -189,7 +189,7 @@ async fn p5_12e_schema_v16_migrations_rollback_upgrade_and_zero_active_invariant
         applied,
         vec![
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-            25, 26, 27, 28
+            25, 26, 27, 28, 29, 30, 31, 32, 33
         ]
     );
     assert_eq!(
@@ -240,6 +240,11 @@ async fn p5_12e_schema_v16_migrations_rollback_upgrade_and_zero_active_invariant
 
     // Rollback 0023..0016 -> seed v15 store & product -> live upgrade v15 -> v23 preserves data
     for down_sql in [
+        include_str!("../../../db/migrations/0033_customer_portal_and_commerce_suite.down.sql"),
+        include_str!("../../../db/migrations/0032_production_indexes_and_oidc_pkce.down.sql"),
+        include_str!("../../../db/migrations/0031_wave6_media_wallets_automation.down.sql"),
+        include_str!("../../../db/migrations/0030_wave5_roadmap_closure.down.sql"),
+        include_str!("../../../db/migrations/0029_wave4_vn_sea_commerce_workflows.down.sql"),
         include_str!(
             "../../../db/migrations/0028_wave3_enterprise_sso_scim_einvoicing_siem.down.sql"
         ),
@@ -295,7 +300,7 @@ async fn p5_12e_schema_v16_migrations_rollback_upgrade_and_zero_active_invariant
         .expect("v15 -> v16 live upgrade");
     assert_eq!(
         upgraded,
-        vec![16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
+        vec![16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]
     );
 
     let (title,): (String,) = sqlx::query_as("SELECT title FROM products WHERE id = $1")

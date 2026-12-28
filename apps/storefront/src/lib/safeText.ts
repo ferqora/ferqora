@@ -30,6 +30,12 @@ export function safeImageUrl(raw?: string | null): string | null {
   const trimmed = raw.trim();
   if (trimmed.startsWith('https://')) return trimmed;
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  if (
+    import.meta.env.DEV &&
+    (trimmed.startsWith('http://127.0.0.1:') || trimmed.startsWith('http://localhost:'))
+  ) {
+    return trimmed;
+  }
   return null;
 }
 

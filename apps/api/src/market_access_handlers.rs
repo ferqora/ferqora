@@ -33,7 +33,7 @@ use uuid::Uuid;
 
 use crate::{
     extract_cart_token, extract_staff_principal, extract_storefront_principal,
-    require_step_up_header, staff_user_id, ApiAppState, HttpAppError,
+    require_step_up_header, staff_user_id, ApiAppState, GovernanceMode, HttpAppError,
 };
 
 #[derive(Debug, Deserialize)]
@@ -407,7 +407,64 @@ pub(crate) async fn handle_admin_list_platform_readiness(
     .await
     .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
 
-    Ok((StatusCode::OK, Json(summary)))
+    let mut payload = serde_json::to_value(&summary).unwrap_or_else(|_| serde_json::json!({}));
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert(
+            "governance_mode".to_string(),
+            serde_json::Value::String(state.config.governance_mode.as_str().to_string()),
+        );
+    }
+
+    Ok((StatusCode::OK, Json(payload)))
+}
+
+/// `POST /api/v1/admin/markets/self-hosted-activate`
+/// Self-hosted open-source market activation endpoint.
+/// Requires `FERQORA_GOVERNANCE_MODE=self_hosted`, `store.manage` RBAC, Step-Up MFA,
+/// and explicit legal/compliance responsibility attestation (`acknowledge_legal_responsibility=true`).
+pub(crate) async fn handle_admin_self_hosted_activate_markets(
+    State(state): State<ApiAppState>,
+    Extension(trace): Extension<RequestTraceContext>,
+    headers: HeaderMap,
+    Json(body): Json<crate::self_hosted_markets::SelfHostedMarketActivateRequest>,
+) -> Result<impl IntoResponse, HttpAppError> {
+    let principal = extract_staff_principal(&state.pool, &headers)
+        .await
+        .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
+    require_step_up_header(&headers, trace.request_id, "Self-hosted market activation")?;
+    let scope = RbacPolicyEnforcer::authorize_staff(
+        &principal,
+        principal.store_id(),
+        PermissionScope::StoreManage,
+        Utc::now(),
+    )
+    .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
+
+    if state.config.governance_mode != GovernanceMode::SelfHosted {
+        return Err(HttpAppError::from_domain(
+            DomainError::Forbidden {
+                code: "SELF_HOSTED_ACTIVATION_DISABLED",
+                message: "Self-hosted market activation is disabled in enterprise_strict mode. Set FERQORA_GOVERNANCE_MODE=self_hosted to allow the instance owner to self-attest and activate markets.".to_string(),
+            },
+            trace.request_id,
+        ));
+    }
+
+    let actor_id = staff_user_id(&principal);
+    let actor_ref = format!("self_hosted_owner:{}", actor_id.as_uuid());
+
+    let report = crate::self_hosted_markets::activate_self_hosted_markets(
+        &state.pool,
+        scope,
+        Some(actor_id),
+        &actor_ref,
+        trace.request_id,
+        &body,
+    )
+    .await
+    .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
+
+    Ok((StatusCode::OK, Json(report)))
 }
 
 /// `PUT /api/v1/admin/markets/platform-readiness/{country_code}`

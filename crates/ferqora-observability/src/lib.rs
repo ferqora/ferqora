@@ -4,7 +4,11 @@
 //! - Tables: `audit_events`, `jobs`
 //! - Allowed internal crate dependencies: `ferqora-foundation`
 
-use std::fmt;
+use std::{
+    fmt,
+    io::Write,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 use chrono::{DateTime, Utc};
 use ferqora_foundation::{
@@ -12,12 +16,149 @@ use ferqora_foundation::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
+use tracing::field::{Field, Visit};
 use uuid::Uuid;
 
 pub mod analytics;
 pub mod siem;
 pub use analytics::*;
 pub use siem::*;
+
+struct JsonFieldVisitor {
+    message: Option<String>,
+    fields: serde_json::Map<String, serde_json::Value>,
+}
+
+impl JsonFieldVisitor {
+    fn new() -> Self {
+        Self {
+            message: None,
+            fields: serde_json::Map::new(),
+        }
+    }
+
+    fn insert_scrubbed(&mut self, name: &str, value: serde_json::Value) {
+        if name == "message" {
+            if let Some(s) = value.as_str() {
+                self.message = Some(s.to_string());
+                return;
+            }
+        }
+        let lower = name.to_ascii_lowercase();
+        let safe_val = if lower.contains("password")
+            || lower.contains("secret")
+            || lower.contains("token")
+            || lower.contains("authorization")
+            || lower.contains("cvv")
+            || lower.contains("card_number")
+            || lower == "pan"
+        {
+            serde_json::Value::String("[REDACTED]".to_string())
+        } else {
+            value
+        };
+        self.fields.insert(name.to_string(), safe_val);
+    }
+}
+
+impl Visit for JsonFieldVisitor {
+    fn record_i64(&mut self, field: &Field, value: i64) {
+        self.insert_scrubbed(field.name(), serde_json::Value::from(value));
+    }
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        self.insert_scrubbed(field.name(), serde_json::Value::from(value));
+    }
+    fn record_bool(&mut self, field: &Field, value: bool) {
+        self.insert_scrubbed(field.name(), serde_json::Value::from(value));
+    }
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.insert_scrubbed(field.name(), serde_json::Value::from(value));
+    }
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        self.insert_scrubbed(field.name(), serde_json::Value::from(format!("{value:?}")));
+    }
+}
+
+struct FerqoraJsonSubscriber {
+    service: &'static str,
+    max_level: tracing::Level,
+    next_span_id: AtomicU64,
+}
+
+impl tracing::Subscriber for FerqoraJsonSubscriber {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        *metadata.level() <= self.max_level
+    }
+
+    fn new_span(&self, _span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        let id = self.next_span_id.fetch_add(1, Ordering::Relaxed) + 1;
+        tracing::span::Id::from_u64(id)
+    }
+
+    fn record(&self, _span: &tracing::span::Id, _values: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        if !self.enabled(event.metadata()) {
+            return;
+        }
+        let mut visitor = JsonFieldVisitor::new();
+        event.record(&mut visitor);
+        let mut line = serde_json::Map::new();
+        line.insert(
+            "ts".to_string(),
+            serde_json::Value::from(Utc::now().to_rfc3339()),
+        );
+        line.insert(
+            "level".to_string(),
+            serde_json::Value::from(event.metadata().level().as_str()),
+        );
+        line.insert("service".to_string(), serde_json::Value::from(self.service));
+        line.insert(
+            "target".to_string(),
+            serde_json::Value::from(event.metadata().target()),
+        );
+        if let Some(msg) = visitor.message {
+            line.insert("message".to_string(), serde_json::Value::from(msg));
+        }
+        if !visitor.fields.is_empty() {
+            line.insert(
+                "fields".to_string(),
+                serde_json::Value::Object(visitor.fields),
+            );
+        }
+        if let Ok(encoded) = serde_json::to_string(&serde_json::Value::Object(line)) {
+            let mut stderr = std::io::stderr().lock();
+            let _ = writeln!(stderr, "{encoded}");
+        }
+    }
+
+    fn enter(&self, _span: &tracing::span::Id) {}
+    fn exit(&self, _span: &tracing::span::Id) {}
+}
+
+/// Initializes a zero-dependency structured JSON `tracing` subscriber respecting `RUST_LOG`.
+/// Safe to call multiple times (subsequent calls are no-ops).
+pub fn init_structured_json_logging(service: &'static str) {
+    let max_level = match std::env::var("RUST_LOG")
+        .unwrap_or_else(|_| "info".to_string())
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "trace" => tracing::Level::TRACE,
+        "debug" => tracing::Level::DEBUG,
+        "warn" | "warning" => tracing::Level::WARN,
+        "error" => tracing::Level::ERROR,
+        _ => tracing::Level::INFO,
+    };
+    let subscriber = FerqoraJsonSubscriber {
+        service,
+        max_level,
+        next_span_id: AtomicU64::new(0),
+    };
+    let _ = tracing::subscriber::set_global_default(subscriber);
+}
 
 /// Wraps sensitive strings (master keys, session secrets, database passwords, API tokens)
 /// so they can NEVER be accidentally printed in `Debug`, `Display`, or JSON logs.

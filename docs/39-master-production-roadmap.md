@@ -1,8 +1,8 @@
 # 39 — FERQORA Master Production Roadmap (`Community` → `Enterprise` → `Cloud`)
 
 - **Document ID:** `FERQORA-MASTER-PRODUCTION-ROADMAP`
-- **Baseline:** `v2.0.0-preview.1` (Apache-2.0 Self-Hosted Community + Enterprise v2.0 + Cloud Control Plane & Ecosystem Tooling, `PostgreSQL 16` Schema `v28`, `23` Rust Crates, `243` OpenAPI 3.1 Operations, `100%` Axum parity)
-- **Active Repository Scope:** `duongtm69/ferqora` (Public Apache-2.0 Core covering `Community`, `Enterprise v2.0`, Cloud Control Plane cell orchestration templates/CLI, and Ecosystem Registry/LTS tooling; live commercial SaaS hosting & external approvals remain `EXTERNAL_GATE_PENDING`).
+- **Baseline:** `v2.0.0-preview.1` (Apache-2.0 Self-Hosted Community + Enterprise v2.0 + VN/SEA Production Suite + Cloud Control Plane & Ecosystem Tooling, `PostgreSQL 16` Schema `v31`, `23` Rust Crates, `244` OpenAPI paths / `297` OpenAPI 3.1 Operations, `100%` Axum parity)
+- **Active Repository Scope:** `ferqora/ferqora` (Public Apache-2.0 Core covering `Community`, `Enterprise v2.0`, Cloud Control Plane cell orchestration templates/CLI, and Ecosystem Registry/LTS tooling; live commercial SaaS hosting & external approvals remain `EXTERNAL_GATE_PENDING`).
 - **Last Updated:** `2026-12-06`
 
 ---
@@ -12,7 +12,7 @@
 Every wave, milestone, and Pull Request must preserve these foundational engineering and financial guarantees:
 
 1. **Zero Crippled Open-Source Core (`ADR-009`, `ADR-010`):**
-   - `FERQORA Community` and `V1.1`/`V2.0` commerce engine modules live in Apache-2.0 `duongtm69/ferqora` with zero artificial SKU/order/staff/GMV limits and zero mandatory phone-home.
+   - `FERQORA Community` and `V1.1`/`V2.0` commerce engine modules live in Apache-2.0 `ferqora/ferqora` with zero artificial SKU/order/staff/GMV limits and zero mandatory phone-home.
 2. **Memory Safety & Acyclic Crate Boundaries (`ADR-002`, `ADR-013`):**
    - `#![forbid(unsafe_code)]` across all workspace crates (`0` `unsafe` blocks), MSRV `1.89.0`, zero copyleft dependencies, and strict `L0 → L1 → L2 → L3 → L4 → Apps` DAG verified by `tests/contract/validate_dag.py`.
 3. **Integer Financial Precision & Concurrency Safety (`ADR-003`, `ADR-011`):**
@@ -73,12 +73,12 @@ flowchart LR
 | **M3.2 — Composite Products, Bundles & Grouped Links (`Migration 0025`)** *(PR #30)* | `product_bundle_components` and `product_grouped_links` across `ferqora-catalog` (`PgBundleRepository`) & `ferqora-inventory` (`PgBundleInventoryRepository::reserve_bundle_atomic`). | Deterministic `FOR UPDATE` component lock ordering; out-of-stock child blocks bundle purchase with zero partial deduction. | **DONE** |
 | **M3.3 — Sandboxed WebAssembly Synchronous Policy Hooks (`Migration 0026`)** *(PR #30)* | Pure-Rust `#![forbid(unsafe_code)]` WASM MVP interpreter & SHA-256 registry in `ferqora-extension` (`wasm_sandbox.rs`) enforcing strict fuel budget, `<= 16 MiB` memory, and zero host/WASI imports. | Host/WASI imports fail closed; infinite-loop WASM bombs abort deterministically on fuel exhaustion. | **DONE** |
 | **M3.4 — POS Channel Connector & Storefront GraphQL Read API (`Migration 0027`)** *(PR #30)* | `pos_registers`, `pos_shifts`, offline idempotent POS sync & shift reconciliation (`PgPosRepository`); read-only `POST /api/v2/storefront/graphql` bounded by depth `<= 8` & complexity `<= 64`. | Offline POS replay idempotent; shift close reconciles 100%; mutations, `__schema`, and over-depth GraphQL blocked pre-DB. | **DONE** |
-| **M3.5 — Shopify & Magento 2 Financial-Reconciled Migrator (`crates/ferqora-migrator`)** *(PR #30)* | `ferqora migrate-import --platform shopify|magento2` importing legacy order snapshots with SHA-256 idempotency and exact minor-unit financial reconciliation. | Live PG16 re-import skips duplicates idempotently and verifies exact `source_total_minor == reconciled_db_total_minor`. | **DONE** |
+| **M3.5 — Financial-Reconciled CSV & ERP Migrator (`crates/ferqora-migrator`)** *(PR #30)* | `ferqora migrate-import --platform standard_csv|legacy_erp` importing legacy order snapshots with SHA-256 idempotency and exact minor-unit financial reconciliation. | Live PG16 re-import skips duplicates idempotently and verifies exact `source_total_minor == reconciled_db_total_minor`. | **DONE** |
 | **M3.6 — Enterprise OIDC/SAML SSO, SCIM, Statutory E-Invoicing & SIEM (`Migration 0028`)** *(PR #30)* | Enterprise SSO + instant SCIM session revocation (`PgEnterpriseIdentityRepository`), statutory e-invoicing (`vn_decree_70`, `eu_peppol_ubl_2_1`, `PgEInvoiceRepository`), and `FQMF2` SIEM NDJSON exporter (`PgSiemRepository`). | SCIM deactivation immediately revokes federated staff session; VN Decree 70 / Peppol XML + SIEM NDJSON export verified on PG16. | **DONE** |
 
 ---
 
-### Wave 4 — `FERQORA Cloud` (`Phase 7`, Private Control Plane Repo `duongtm69/ferqora-cloud`)
+### Wave 4 — `FERQORA Cloud` (`Phase 7`, Private Control Plane Repo `ferqora/ferqora-cloud`)
 
 *Executed ONLY after `FERQORA Community v1.0.0 GA` is battle-tested in production:*
 

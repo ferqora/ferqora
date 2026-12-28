@@ -11,7 +11,7 @@
 
 | ADR ID | Title | Status | Verification Gate |
 |---|---|---|---|
-| **ADR-001** | Clean-Room Independent Rust Implementation (Zero Magento Code Port) | **ACCEPTED** | Clean-room audit + license scan (`cargo deny`) |
+| **ADR-001** | Clean-Room Independent Rust Implementation (Zero Legacy Code Port) | **ACCEPTED** | Clean-room audit + license scan (`cargo deny`) |
 | **ADR-002** | Rust (`Axum` + `Tokio` + `SQLx`) Modular Monolith + Separate Worker | **ACCEPTED** | Cargo workspace DAG check + single-binary build |
 | **ADR-003** | PostgreSQL 16+ as Single Transactional System of Record & Outbox | **ACCEPTED** | Migration up/down smoke + ACID concurrency tests |
 | **ADR-004** | Contract-First REST OpenAPI 3.1 API (`v1`) with Generated SDKs | **ACCEPTED** | OpenAPI 3.1 validation + `packages/sdk-ts` typecheck |
@@ -29,10 +29,10 @@
 
 ## 2. Full Architecture Decision Records
 
-### ADR-001: Clean-Room Independent Rust Implementation (Zero Magento Code Port)
+### ADR-001: Clean-Room Independent Rust Implementation (Zero Legacy Code Port)
 - **Status:** `ACCEPTED` (2026-11-18)
-- **Context:** Magento Open Source has rich domain concepts (multi-store, price rules, inventory reservations), but its PHP/EAV/XML codebase carries legacy architectural debt and OSL-3.0 / AFL-3.0 licensing constraints.
-- **Decision:** Implement FERQORA from scratch in Rust using clean-room domain modeling. No source code, SQL tables, XML schemas, or templates from Magento/Adobe Commerce or proprietary platforms may be ported or copied.
+- **Context:** Legacy PHP/EAV/XML open-source commerce monoliths carry heavy architectural debt, complex multi-join query bottlenecks, and restrictive legacy licensing constraints.
+- **Decision:** Implement FERQORA from scratch in Rust using clean-room domain modeling. No source code, SQL tables, XML schemas, or templates from any third-party or proprietary commerce platform may be ported or copied.
 - **Consequences:** Full ownership of clean Apache-2.0 IP; eliminates EAV query bottlenecks; requires building focused migration ETL adapters in V2 rather than claiming drop-in PHP plugin compatibility.
 - **Revisit When:** Never for source porting; migration ETL adapters will be built as standalone data importers in Phase 6 (`V2`).
 
@@ -66,7 +66,7 @@
 
 ### ADR-006: Out-of-Process HTTP Apps with Scoped Tokens & HMAC-SHA256 Webhooks
 - **Status:** `ACCEPTED` (2026-11-18)
-- **Context:** In-process third-party plugins (like Magento PHP modules or untrusted dynamic libraries) can crash the server, exfiltrate all database tables, and block core upgrades.
+- **Context:** In-process third-party plugins (such as PHP modules or untrusted dynamic libraries) can crash the server, exfiltrate all database tables, and block core upgrades.
 - **Decision:** In `V1`, third-party extensions run out-of-process, authenticate via least-privilege scoped tokens (`app_grants`), and receive asynchronous events signed with `HMAC-SHA256` (`X-Ferqora-Signature-256`, `X-Ferqora-Timestamp`, `X-Ferqora-Delivery-Id`) with exponential backoff + Dead-Letter Queue (DLQ). First-party payment/shipping/tax providers compile directly into Rust traits.
 - **Consequences:** Untrusted extensions cannot crash `ferqora-api` or bypass store-scoped permissions; core upgrades never break extension binary ABIs.
 - **Revisit When:** In `V1.1`/`V2`, introduce bounded synchronous policy hooks (strict 500 ms timeout + deterministic fallback) and evaluate `wasmtime` sandboxed functions with fuel/memory caps.

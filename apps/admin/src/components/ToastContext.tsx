@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 
 export type ToastTone = 'default' | 'success' | 'danger';
@@ -17,16 +17,34 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const nextIdRef = useRef(1);
+  const timersRef = useRef<Map<number, number>>(new Map());
 
   const dismiss = useCallback((id: number) => {
+    const timer = timersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
   }, []);
 
   const pushToast = useCallback(
     (message: string, tone: ToastTone = 'default') => {
-      const id = Date.now() + Math.floor(Math.random() * 1000);
+      const id = nextIdRef.current++;
       setToasts((prev) => [...prev.slice(-1), { id, message, tone }]);
-      window.setTimeout(() => dismiss(id), 4500);
+      const timer = window.setTimeout(() => dismiss(id), 4500);
+      timersRef.current.set(id, timer);
     },
     [dismiss]
   );

@@ -38,8 +38,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    extract_staff_principal, extract_storefront_principal, require_step_up_header, staff_user_id,
-    ApiAppState, HttpAppError,
+    extract_staff_principal, extract_storefront_principal, require_step_up_header,
+    require_verified_step_up_session, staff_user_id, ApiAppState, HttpAppError,
 };
 
 #[derive(Debug, Deserialize)]
@@ -318,6 +318,7 @@ pub(crate) async fn handle_admin_upsert_translation(
         .await
         .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
     require_step_up_header(&headers, trace.request_id, "Catalog translation edit")?;
+    require_verified_step_up_session(&principal, trace.request_id, "Catalog translation edit")?;
     let scope = RbacPolicyEnforcer::authorize_staff(
         &principal,
         principal.store_id(),
@@ -349,6 +350,7 @@ pub(crate) async fn handle_admin_approve_translation(
         .await
         .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
     require_step_up_header(&headers, trace.request_id, "Catalog translation approval")?;
+    require_verified_step_up_session(&principal, trace.request_id, "Catalog translation approval")?;
     let scope = RbacPolicyEnforcer::authorize_staff(
         &principal,
         principal.store_id(),
@@ -382,6 +384,11 @@ pub(crate) async fn handle_admin_publish_translation(
         .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
     require_step_up_header(
         &headers,
+        trace.request_id,
+        "Catalog translation publication",
+    )?;
+    require_verified_step_up_session(
+        &principal,
         trace.request_id,
         "Catalog translation publication",
     )?;
@@ -456,6 +463,7 @@ pub(crate) async fn handle_admin_import_translations(
         .await
         .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
     require_step_up_header(&headers, trace.request_id, "Catalog translation import")?;
+    require_verified_step_up_session(&principal, trace.request_id, "Catalog translation import")?;
     let scope = RbacPolicyEnforcer::authorize_staff(
         &principal,
         principal.store_id(),
@@ -494,6 +502,11 @@ pub(crate) async fn handle_admin_upsert_variant_customs(
         .map_err(|e| HttpAppError::from_domain(e, trace.request_id))?;
     require_step_up_header(
         &headers,
+        trace.request_id,
+        "Variant customs metadata update",
+    )?;
+    require_verified_step_up_session(
+        &principal,
         trace.request_id,
         "Variant customs metadata update",
     )?;

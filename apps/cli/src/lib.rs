@@ -831,3 +831,75 @@ pub async fn run_bootstrap_admin(
     pool.close().await;
     Ok(payload)
 }
+
+pub async fn run_seed_demo(
+    pool: &sqlx::PgPool,
+    store_slug: &str,
+    theme_preset: &str,
+    include_orders: bool,
+) -> Result<ferqora_api::demo_seed::SeedDemoReport, DomainError> {
+    let store_uuid: uuid::Uuid = sqlx::query_scalar("SELECT id FROM stores WHERE slug = $1")
+        .bind(store_slug.trim())
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| DomainError::NotFound {
+            code: "STORE_NOT_FOUND",
+            message: format!("Store '{store_slug}' not found"),
+        })?;
+    let actor_uuid: Option<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT user_id FROM staff_memberships WHERE store_id = $1 ORDER BY created_at ASC LIMIT 1",
+    )
+    .bind(store_uuid)
+    .fetch_optional(pool)
+    .await?;
+
+    let scope =
+        ferqora_store::StoreScopeGuard::new(ferqora_foundation::StoreId::from_uuid(store_uuid));
+    ferqora_api::demo_seed::seed_demo_store(
+        pool,
+        scope,
+        actor_uuid.map(ferqora_foundation::UserId::from_uuid),
+        RequestId::new(),
+        &ferqora_api::demo_seed::SeedDemoOptions {
+            theme_preset: theme_preset.to_string(),
+            include_orders,
+        },
+    )
+    .await
+}
+
+pub async fn run_markets_enable(
+    pool: &sqlx::PgPool,
+    store_slug: &str,
+    req: &ferqora_api::self_hosted_markets::SelfHostedMarketActivateRequest,
+) -> Result<ferqora_api::self_hosted_markets::SelfHostedMarketActivateReport, DomainError> {
+    let store_uuid: uuid::Uuid = sqlx::query_scalar("SELECT id FROM stores WHERE slug = $1")
+        .bind(store_slug.trim())
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| DomainError::NotFound {
+            code: "STORE_NOT_FOUND",
+            message: format!("Store '{store_slug}' not found"),
+        })?;
+    let actor_uuid: Option<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT user_id FROM staff_memberships WHERE store_id = $1 ORDER BY created_at ASC LIMIT 1",
+    )
+    .bind(store_uuid)
+    .fetch_optional(pool)
+    .await?;
+
+    let scope =
+        ferqora_store::StoreScopeGuard::new(ferqora_foundation::StoreId::from_uuid(store_uuid));
+    let actor_ref = actor_uuid
+        .map(|u| format!("self_hosted_cli:{u}"))
+        .unwrap_or_else(|| "self_hosted_cli:operator".to_string());
+    ferqora_api::self_hosted_markets::activate_self_hosted_markets(
+        pool,
+        scope,
+        actor_uuid.map(ferqora_foundation::UserId::from_uuid),
+        &actor_ref,
+        RequestId::new(),
+        req,
+    )
+    .await
+}

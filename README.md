@@ -1,35 +1,44 @@
-# FERQORA — The Open Commerce Platform (Self-Hosted Community Edition)
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="packages/ui/brand/ferqora-lockup-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="packages/ui/brand/ferqora-lockup-light.svg" />
+    <img alt="FERQORA" src="packages/ui/brand/ferqora-lockup-light.svg" height="44" />
+  </picture>
+</p>
 
+# FERQORA: The Open Commerce Platform (Self-Hosted Community Edition)
+
+- **Repository:** [github.com/ferqora/ferqora](https://github.com/ferqora/ferqora)
+- **Website:** [ferqora.app](https://ferqora.app)
 - **License:** Apache-2.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE))
-- **Release Track:** Engineering Preview (`v2.0.0-preview.1` — **Source-Only / UNSIGNED**; external legal/QSA/pilot/signing gates `M1.5` & `M4.5` remain `EXTERNAL_GATE_PENDING`)
-- **Core Stack:** Rust (`MSRV 1.89.0`, `23` workspace crates, Axum + Tokio + SQLx) · PostgreSQL 16 (Schema `v28`) · React + TypeScript Admin & Storefront SPAs · Typed TypeScript SDKs (`@ferqora/sdk`, `@ferqora/theme-sdk`, `@ferqora/extension-sdk`)
+- **Release Track:** Engineering Preview (`v2.0.0-preview.1`, **Source-Only / Unsigned**; external legal, QSA, pilot, and signing gates `M1.5` and `M4.5` remain `EXTERNAL_GATE_PENDING`)
+- **Core Stack:** Rust (`MSRV 1.89.0`, `23` workspace crates, `#![forbid(unsafe_code)]`, Axum + Tokio + SQLx) · PostgreSQL 16 (Schema `v33`) · React + TypeScript Admin SPA, Storefront SSR & Web SSG · Typed TypeScript SDKs (`@ferqora/sdk`, `@ferqora/ui`, `@ferqora/theme-sdk`, `@ferqora/extension-sdk`, `@ferqora/mcp-server`)
 
-> **Operating Model & Preview Notice:** FERQORA Self-Hosted Community Edition is open-source commerce software operated directly by each merchant/operator on their own infrastructure. Each merchant remains the sole Seller of Record and brings their own payment processor account (BYO Stripe or manual payment methods). This initial Community Preview is **source-only and unsigned** — pre-built public GHCR container images and cryptographically signed releases are not yet published.
+> **Operating Model & Preview Notice:** FERQORA Self-Hosted Community Edition is open-source commerce software operated directly by each merchant or operator on their own infrastructure. Each merchant remains the sole Seller of Record and brings their own payment processor account (BYO Stripe, manual payment methods, or VN/SEA payment rails). This initial Community Preview is **source-only and unsigned**: pre-built public GHCR container images and cryptographically signed releases are not yet published.
 
 ---
 
 ## Quick Start (Self-Hosted & Local Development)
 
-See the complete, step-by-step **[Self-Hosted Community Edition Guide](docs/38-self-hosted-community-edition-guide.md)** and **[Developer Setup & Operations Guide](docs/13-developer-setup-and-operations.md)**.
+See the complete, step-by-step **[Self-Hosted Community Edition Guide](docs/38-self-hosted-community-edition-guide.md)**, **[Public Demo Deployment Guide](docs/43-public-demo-deployment-guide.md)**, and **[Developer Setup & Operations Guide](docs/13-developer-setup-and-operations.md)**.
 
-### 1. Local Development (Rust + PostgreSQL 16 + Frontend SPAs)
+### 1. Local Development (Rust + PostgreSQL 16 + Frontends)
 
 ```bash
 # Clone the repository
-git clone https://github.com/duongtm69/ferqora.git
+git clone https://github.com/ferqora/ferqora.git
 cd ./ferqora
 
-# Start a local PostgreSQL 16 instance and apply all migrations (v1..v28)
+# Start a local PostgreSQL 16 instance and apply all migrations (v1..v33)
 export DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/ferqora"
 cargo run --locked --bin ferqora -- migrate
 
 # Run the full Rust workspace test suite
 cargo test --workspace -- --test-threads=1
 
-# Build and test TypeScript SDKs and Frontends (Node.js >= 20; Node 24 for native TS runner)
-npm --prefix packages/sdk-ts run typecheck
-npm --prefix apps/admin test && npm --prefix apps/admin run build
-npm --prefix apps/storefront test && npm --prefix apps/storefront run build
+# Build and test TypeScript packages and Frontends (Node.js >= 20; Node 22/24 recommended)
+npm run build:frontend
+npm run test:frontend
 ```
 
 ### 2. Reproducible Self-Hosted Container Build (Portable Immutable APK Mirror)
@@ -58,15 +67,16 @@ Then build with `APK_REPOSITORY_BASE="http://host.docker.internal:18080"` (or su
 
 | Area | Status Today (Self-Hosted Community Edition) | Notes / Known Limitations |
 |---|---|---|
-| Core Commerce Engine (`apps/api`, `apps/worker`) | **Supported (Local/Self-Hosted)** | `23` Rust crates, `200` OpenAPI paths / `243` operations (`100%` route parity), read-only bounded GraphQL v2, `SKIP LOCKED` worker, integer-only `Money` (`i64`), multi-tenant `(store_id, id)` isolation, atomic multi-WH & bundle inventory, refund ceiling triggers |
-| Enterprise Commerce (`v2.0`, Migrations `0024..0028`) | **Supported (Local/Self-Hosted)** | B2B organizations/Net terms/quotes, composite bundles, sandboxed WASM policy hooks, POS register/offline sync, Shopify & Magento 2 `migrate-import`, OIDC/SAML SSO + instant SCIM revocation, VN Decree 70 & Peppol UBL e-invoicing, `FQMF2` SIEM NDJSON export |
-| Cloud Cell Control Plane & Ecosystem (`v2.0` Waves 4–5) | **Tooling & Verification Supported; SaaS Commercial Gates Pending** | `ferqora-cloud-control-plane`, `deploy/cloud/` templates, `ferqora cloud` CLI (`cell-plan`, `verify-pitr`, `support-grant`, `exit-export`), Ed25519 registry pipeline & LTS audit scripts (`M4.5` legal/QSA/cohort activation `EXTERNAL_GATE_PENDING`) |
-| Auth, Staff RBAC & TOTP MFA | **Supported (Local/Self-Hosted)** | Argon2id password hashing, TOTP MFA, session management, step-up MFA, audit logging |
-| Admin & Storefront SPAs + SDKs | **Supported (Local/Self-Hosted)** | React + Vite SPAs (`WCAG 2.2 AA` verified tokens), `@ferqora/sdk`, `@ferqora/theme-sdk`, `@ferqora/extension-sdk` |
-| Payments (Manual & BYO Stripe) | **Test Mode Verified; Live Requires Operator Setup** | Stripe Test Mode verified; merchants operate their own BYO Stripe accounts & PCI DSS v4.0.1 SAQ A compliance |
-| Encrypted Backups & Restore | **Supported (Local CLI / Envelope v2)** | AEAD encrypted backup wrapper (`ferqora.backup.envelope.v2`), schema `v1..v28` up/down migrations |
+| Core Commerce Engine (`apps/api`, `apps/worker`) | **Supported (Local/Self-Hosted)** | `23` Rust crates (`0` `unsafe` blocks), `302` OpenAPI paths / `383` operations (`100%` route parity), read-only bounded GraphQL v2, `SKIP LOCKED` worker, integer-only `Money` (`i64`), multi-tenant `(store_id, id)` isolation, atomic multi-WH & bundle inventory, refund ceiling triggers |
+| Customer Portal & Full Commerce Suite (`v33`) | **Supported (Local/Self-Hosted)** | Customer auth & Account Portal (orders, saved addresses, wishlist, store credit), Admin CRM & groups, Sales Channels & API Keys, Team/RBAC/Invites/Sessions, CMS Pages, Collections, Variant CRUD, Promotion Campaigns, Order Claims/Notes/Timeline, Atomic Inventory Transfers, Shipping Profiles |
+| Vietnam & SEA Commerce Suite (`v29..v33`) | **Supported (Local/Self-Hosted)** | Full EN/VI Admin & Storefront, Draft Orders, Order Edits & Exchanges, VietQR & SEA QR, VNPay/MoMo/ZaloPay/PayPal adapters, GHN/GHTK/Viettel Post + K80/A5/A6 labels, COD reconciliation, Zalo ZNS, POS Terminal, Shopee/TikTok/Lazada sync, VN Decree 70 & Peppol UBL e-invoicing |
+| Enterprise Commerce (`v2.0`, Migrations `0024..0033`) | **Supported (Local/Self-Hosted)** | B2B organizations, Net terms & quotes, composite bundles, sandboxed WASM policy hooks, POS register/offline sync, reconciled CSV/ERP `migrate-import`, OIDC/PKCE SSO + instant SCIM revocation, `FQMF2` SIEM NDJSON export |
+| Cloud Cell Control Plane & Ecosystem (`v2.0` Waves 4-5) | **Tooling & Verification Supported; SaaS Commercial Gates Pending** | `ferqora-cloud-control-plane`, `deploy/cloud/` templates, `ferqora cloud` CLI (`cell-plan`, `verify-pitr`, `support-grant`, `exit-export`), Ed25519 registry pipeline & LTS audit scripts (`M4.5` legal/QSA/cohort activation `EXTERNAL_GATE_PENDING`) |
+| Auth, Staff RBAC & TOTP MFA | **Supported (Local/Self-Hosted)** | Argon2id password hashing, TOTP MFA, session management, step-up MFA, audit logging (`ferqora-identity`) |
+| Admin SPA, Storefront SSR, Web SSG & SDKs | **Supported (Local/Self-Hosted)** | React + Vite (`WCAG 2.2 AA/AAA` verified Sovereign Emerald tokens), Storefront SEO SSR (`apps/storefront/server.mjs`), `@ferqora/sdk`, `@ferqora/ui`, `@ferqora/theme-sdk`, `@ferqora/extension-sdk`, 14-tool `@ferqora/mcp-server` |
+| Payments (Manual, BYO Stripe & Regional Rails) | **Test Mode Verified; Live Requires Operator Setup** | Stripe Test Mode verified; merchants operate their own processor accounts & PCI DSS v4.0.1 SAQ A compliance |
+| Encrypted Backups & Restore | **Supported (Local CLI / Envelope v2)** | AEAD encrypted backup wrapper (`ferqora.backup.envelope.v2`), schema `v1..v33` up/down migrations |
 | Public Pre-Built GHCR Images & Signed Releases | **Not Yet Published (Roadmap)** | Build locally from source; keyless Sigstore/Rekor signing & public GHCR publication await separate release governance |
-| Automated Statutory E-Invoicing / VIES / Tax Filing | **Roadmap Only** | Deterministic integer tax engine included; merchants must configure local rates & statutory filing externally |
 | Hosted Multi-Tenant SaaS & Commercial Country Activation | **Not Active (Roadmap)** | All 249 ISO markets remain `pending_review` (`0` commercially activated) |
 
 ---
@@ -75,9 +85,10 @@ Then build with `APK_REPOSITORY_BASE="http://host.docker.internal:18080"` (or su
 
 | Path | Description |
 |---|---|
+| [docs/43-public-demo-deployment-guide.md](docs/43-public-demo-deployment-guide.md) | Public demo stack deployment (`docker-compose.demo.yml`), hourly reset loop & opt-in sandbox login |
 | [docs/41-lts-lifecycle-and-ecosystem-registry.md](docs/41-lts-lifecycle-and-ecosystem-registry.md) | Wave 5 Ecosystem Ed25519 registry pipeline, `1.x`/`2.x` LTS lifecycle & 12-month `/api/v1/*` deprecation policy |
 | [docs/40-cloud-legal-dpa-and-pci-readiness.md](docs/40-cloud-legal-dpa-and-pci-readiness.md) | Wave 4 FERQORA Cloud billing isolation, DPA/ToS checklist & PCI DSS v4.0.1 SAQ A gate ledger |
-| [docs/39-master-production-roadmap.md](docs/39-master-production-roadmap.md) | Master 5-Wave Production Roadmap (`Community GA` → `Community v1.1` → `Enterprise v2.0` → `FERQORA Cloud` → `Ecosystem & LTS`) |
+| [docs/39-master-production-roadmap.md](docs/39-master-production-roadmap.md) | Master 5-Wave Production Roadmap (`Community GA` -> `Community v1.1` -> `Enterprise v2.0` -> `FERQORA Cloud` -> `Ecosystem & LTS`) |
 | [docs/38-self-hosted-community-edition-guide.md](docs/38-self-hosted-community-edition-guide.md) | Complete self-hosting, portable APK mirror, Docker Compose, TLS, backup/restore, upgrade/rollback & troubleshooting guide |
 | [docs/13-developer-setup-and-operations.md](docs/13-developer-setup-and-operations.md) | Developer setup, environment variables, workspace DAG, migrations & worker runbook |
 | [docs/00-gap-analysis-and-research.md](docs/00-gap-analysis-and-research.md) | Architecture gap analysis, comparative matrix & clean-room design ledger |
@@ -88,12 +99,13 @@ Then build with `APK_REPOSITORY_BASE="http://host.docker.internal:18080"` (or su
 | [docs/05-security-operations.md](docs/05-security-operations.md) | STRIDE threat model, OWASP ASVS controls, PCI boundary & PITR backup/restore runbook |
 | [docs/06-saas-open-source.md](docs/06-saas-open-source.md) | Apache-2.0 + DCO 1.1 open-source governance model |
 | [docs/07-testing-cicd.md](docs/07-testing-cicd.md) | 7-layer test pyramid & CI/CD security policy |
-| [docs/08-decisions-and-open-questions.md](docs/08-decisions-and-open-questions.md) | Architecture Decision Records (`ADR-001`–`ADR-012`) |
+| [docs/08-decisions-and-open-questions.md](docs/08-decisions-and-open-questions.md) | Architecture Decision Records (`ADR-001` to `ADR-012`) |
 | [docs/09-state-machines.md](docs/09-state-machines.md) | Formal state machines (`Checkout`, `InventoryReservation`, `PaymentIntent`, `Order`, `Refund`, `Fulfillment`, `Return`) |
-| [docs/10-design-system-and-wireframes.md](docs/10-design-system-and-wireframes.md) | 3-tier design tokens & WCAG 2.2 AA contrast verification |
+| [docs/brand-guidelines.md](docs/brand-guidelines.md) | Sovereign Emerald brand identity guidelines, FQ Ledger Prism vector kit (`packages/ui/brand/`), WCAG 2.2 AA/AAA palette & EN/VI typography |
+| [docs/10-design-system-and-wireframes.md](docs/10-design-system-and-wireframes.md) | 3-tier design tokens & WCAG 2.2 AA/AAA contrast verification |
 | [docs/11-permissions-and-isolation.md](docs/11-permissions-and-isolation.md) | Staff RBAC permission matrix, step-up MFA & tenant isolation |
-| [specs/openapi-v1.yaml](specs/openapi-v1.yaml) | OpenAPI 3.1.0 contract (200 paths, 243 operations) |
-| [db/migrations/](db/migrations/) | Deterministic PostgreSQL 16 up/down migrations (`0001`–`0028`) |
+| [specs/openapi-v1.yaml](specs/openapi-v1.yaml) | OpenAPI 3.1.0 contract (302 paths, 383 operations) |
+| [db/migrations/](db/migrations/) | Deterministic PostgreSQL 16 up/down migrations (`0001` to `0033`) |
 
 ---
 

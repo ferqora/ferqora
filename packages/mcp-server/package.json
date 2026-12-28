@@ -1,0 +1,15 @@
+{
+  "name": "@ferqora/mcp-server",
+  "version": "1.0.0",
+  "description": "RBAC-scoped Model Context Protocol (MCP) server for FERQORA Commerce (EN/VI AI Merchant Assistant)",
+  "type": "module",
+  "bin": {
+    "ferqora-mcp": "./src/server.mjs"
+  },
+  "main": "./src/server.mjs",
+  "scripts": {
+    "start": "node ./src/server.mjs",
+    "test": "node --test ./test/mcp.test.mjs"
+  },
+  "license": "Apache-2.0"
+}

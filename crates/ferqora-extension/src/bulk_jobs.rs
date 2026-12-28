@@ -355,9 +355,25 @@ impl PgBulkJobRepository {
             .await?;
             let mut out = String::from("handle,title,status\n");
             let count = i32::try_from(rows.len()).unwrap_or(i32::MAX);
+            let csv_cell = |raw: &str| -> String {
+                let neutralized = if raw.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+                    format!("'{raw}")
+                } else {
+                    raw.to_string()
+                };
+                if neutralized.contains([',', '"', '\n', '\r']) {
+                    format!("\"{}\"", neutralized.replace('"', "\"\""))
+                } else {
+                    neutralized
+                }
+            };
             for (h, t, s) in rows {
-                let safe_t = t.replace(',', " ");
-                out.push_str(&format!("{h},{safe_t},{s}\n"));
+                out.push_str(&format!(
+                    "{},{},{}\n",
+                    csv_cell(&h),
+                    csv_cell(&t),
+                    csv_cell(&s)
+                ));
             }
             return Ok((count, count, 0, Vec::new(), Some(out)));
         }
@@ -460,8 +476,9 @@ impl PgBulkJobRepository {
                     }
                 }
                 _ => {
-                    // inventory_import validated similarly
-                    if cols.len() < 2 || cols[0].is_empty() || cols[1].parse::<i32>().is_err() {
+                    // inventory_import: apply real atomic delta against inventory_balances + inventory_movements
+                    let delta = cols.get(1).and_then(|v| v.parse::<i32>().ok());
+                    if cols.len() < 2 || cols[0].is_empty() || delta.is_none() {
                         failed += 1;
                         if error_samples.len() < 200 {
                             error_samples.push(BulkJobRowError {
@@ -472,7 +489,70 @@ impl PgBulkJobRepository {
                         }
                         continue;
                     }
-                    succeeded += 1;
+                    let sku = cols[0];
+                    let qty_delta = delta.unwrap_or(0);
+                    let updated: Option<(Uuid, Uuid)> = sqlx::query_as(
+                        r#"
+                        WITH target_var AS (
+                            SELECT pv.id AS variant_id
+                              FROM product_variants pv
+                             WHERE pv.store_id = $1 AND pv.sku = $2
+                             LIMIT 1
+                        ),
+                        target_loc AS (
+                            SELECT id AS location_id
+                              FROM locations
+                             WHERE store_id = $1 AND active = true
+                             ORDER BY is_default DESC, created_at ASC
+                             LIMIT 1
+                        ),
+                        upserted AS (
+                            INSERT INTO inventory_balances (id, store_id, variant_id, location_id, on_hand, reserved)
+                            SELECT $3, $1, tv.variant_id, tl.location_id, GREATEST(0, $4), 0
+                              FROM target_var tv CROSS JOIN target_loc tl
+                            ON CONFLICT (store_id, variant_id, location_id) DO UPDATE SET
+                                on_hand = GREATEST(0, inventory_balances.on_hand + $4),
+                                updated_at = now()
+                            RETURNING variant_id, location_id
+                        )
+                        SELECT variant_id, location_id FROM upserted
+                        "#,
+                    )
+                    .bind(store_uuid)
+                    .bind(sku)
+                    .bind(Uuid::new_v4())
+                    .bind(qty_delta)
+                    .fetch_optional(pool)
+                    .await?;
+
+                    if let Some((variant_id, location_id)) = updated {
+                        sqlx::query(
+                            r#"
+                            INSERT INTO inventory_movements (
+                                id, store_id, variant_id, location_id, movement_type, quantity_delta, reason_code
+                            ) VALUES ($1, $2, $3, $4, 'adjustment', $5, 'bulk_inventory_import')
+                            "#,
+                        )
+                        .bind(Uuid::new_v4())
+                        .bind(store_uuid)
+                        .bind(variant_id)
+                        .bind(location_id)
+                        .bind(qty_delta)
+                        .execute(pool)
+                        .await?;
+                        succeeded += 1;
+                    } else {
+                        failed += 1;
+                        if error_samples.len() < 200 {
+                            error_samples.push(BulkJobRowError {
+                                row_number: row_num,
+                                code: "SKU_OR_LOCATION_NOT_FOUND".to_string(),
+                                message: format!(
+                                    "No active variant/location found for sku='{sku}'"
+                                ),
+                            });
+                        }
+                    }
                 }
             }
         }

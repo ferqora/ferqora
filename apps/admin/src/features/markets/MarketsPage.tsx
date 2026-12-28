@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Globe2, ShieldAlert, ShieldCheck, Search, RefreshCw, Trash2 } from 'lucide-react';
+import { Globe2, ShieldAlert, ShieldCheck, Search, RefreshCw, Trash2, CheckCircle2 } from 'lucide-react';
 import type {
   CountryReadinessState,
   MarketAccessAuditEntry,
@@ -9,6 +9,7 @@ import type {
   PlatformReadinessSummary,
   ProductKind,
   ProductMarketRestriction,
+  SelfHostedMarketActivateReport,
 } from '@ferqora/sdk';
 import { useAuth } from '../auth/AuthContext';
 import { useToast } from '../../components/ToastContext';
@@ -62,6 +63,15 @@ export const MarketsPage: React.FC = () => {
   const [evaluating, setEvaluating] = useState(false);
 
   const [audits, setAudits] = useState<readonly MarketAccessAuditEntry[]>([]);
+
+  // Self-Hosted Open-Source Market Activation state
+  const [shMode, setShMode] = useState<'all_non_sanctioned' | 'selected'>('all_non_sanctioned');
+  const [shCountriesInput, setShCountriesInput] = useState('VN, US, SG, JP, GB');
+  const [shTaxPercent, setShTaxPercent] = useState('0');
+  const [shEnsureShipping, setShEnsureShipping] = useState(true);
+  const [shAckCompliance, setShAckCompliance] = useState(false);
+  const [shActivating, setShActivating] = useState(false);
+  const [shLastReport, setShLastReport] = useState<SelfHostedMarketActivateReport | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -184,6 +194,59 @@ export const MarketsPage: React.FC = () => {
     }
   };
 
+  const handleSelfHostedActivate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManage) return;
+    if (!shAckCompliance) {
+      pushToast('Please check the compliance responsibility confirmation first.', 'danger');
+      return;
+    }
+
+    const parsedTaxPct = Number.parseFloat(shTaxPercent || '0');
+    if (Number.isNaN(parsedTaxPct) || parsedTaxPct < 0 || parsedTaxPct > 50) {
+      pushToast('Default tax rate must be between 0% and 50%.', 'danger');
+      return;
+    }
+    const taxBps = Math.round(parsedTaxPct * 100);
+
+    const parsedCodes = shCountriesInput
+      .split(',')
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+    if (shMode === 'selected' && parsedCodes.length === 0) {
+      pushToast('Enter at least one ISO-2 country code (e.g. VN, US, SG).', 'danger');
+      return;
+    }
+
+    const stepUpOk = await ensureStepUp('Activate self-hosted selling markets');
+    if (!stepUpOk) return;
+
+    setShActivating(true);
+    try {
+      const report = await client.adminSelfHostedActivateMarkets(
+        {
+          mode: shMode,
+          country_codes: shMode === 'selected' ? parsedCodes : undefined,
+          acknowledge_legal_responsibility: true,
+          default_tax_rate_bps: taxBps,
+          ensure_fallback_shipping: shEnsureShipping,
+          fallback_shipping_minor: 0,
+        },
+        'true'
+      );
+      setShLastReport(report);
+      pushToast(
+        `Markets ready: ${report.total_target_countries} countries (${report.activated_countries_count} newly activated, ${report.tax_jurisdictions_configured} tax configs).`,
+        'success'
+      );
+      await loadAll();
+    } catch (err) {
+      pushToast(`Self-hosted market activation failed: ${extractApiError(err).message}`, 'danger');
+    } finally {
+      setShActivating(false);
+    }
+  };
+
   const handleEvaluate = async (e: React.FormEvent) => {
     e.preventDefault();
     setEvaluating(true);
@@ -227,6 +290,9 @@ export const MarketsPage: React.FC = () => {
             </p>
             {readiness ? (
               <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }} data-testid="platform-readiness-summary">
+                <Badge variant={readiness.governance_mode === 'self_hosted' ? 'success' : 'neutral'}>
+                  Mode: {readiness.governance_mode === 'self_hosted' ? 'Self-Hosted' : 'Enterprise Strict'}
+                </Badge>
                 <Badge variant="neutral">Total ISO 3166-1: {readiness.total_countries}</Badge>
                 <Badge variant="success">SUPPORTED: {readiness.supported_count}</Badge>
                 <Badge variant="warning">CONDITIONAL: {readiness.conditional_count}</Badge>
@@ -237,6 +303,159 @@ export const MarketsPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Self-Hosted Open-Source Quick Market Activation Card */}
+      {readiness?.governance_mode === 'self_hosted' ? (
+        <form
+          className="card stack-md"
+          onSubmit={(e) => void handleSelfHostedActivate(e)}
+          data-testid="self-hosted-activation-card"
+        >
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            <div className="stack-xs">
+              <div className="row" style={{ gap: 8 }}>
+                <CheckCircle2 size={18} color="var(--brand-accent)" aria-hidden="true" />
+                <h2 style={{ fontSize: '1.05rem', margin: 0 }}>Self-Hosted Market Activation</h2>
+                <Badge variant="success" dot>Open-Source Operator Control</Badge>
+              </div>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: 0 }}>
+                As the self-hosted operator, choose which countries can check out on your store. Activation records an audited owner attestation, configures active tax jurisdictions &amp; baseline rules, and ensures fallback shipping.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid-2" style={{ gap: 14, alignItems: 'start' }}>
+            <div className="field">
+              <label htmlFor="sh-mode">Activation Scope</label>
+              <select
+                id="sh-mode"
+                className="input"
+                value={shMode}
+                onChange={(e) => setShMode(e.target.value as 'all_non_sanctioned' | 'selected')}
+                disabled={!canManage || shActivating}
+              >
+                <option value="all_non_sanctioned">All Standard Countries (243 non-sanctioned destinations)</option>
+                <option value="selected">Selected Countries Only (custom ISO-2 list)</option>
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor="sh-tax-pct">Default Tax Rate for Newly Added Markets (%)</label>
+              <input
+                id="sh-tax-pct"
+                type="number"
+                min="0"
+                max="50"
+                step="0.25"
+                className="input mono"
+                value={shTaxPercent}
+                onChange={(e) => setShTaxPercent(e.target.value)}
+                disabled={!canManage || shActivating}
+              />
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                Use <code>0</code> if tax is not collected; existing custom tax rules per country are preserved.
+              </span>
+            </div>
+          </div>
+
+          {shMode === 'selected' ? (
+            <div className="stack-xs">
+              <div className="field">
+                <label htmlFor="sh-countries">Target Countries (ISO-2, comma-separated)</label>
+                <input
+                  id="sh-countries"
+                  className="input mono"
+                  placeholder="VN, US, SG, JP, GB"
+                  value={shCountriesInput}
+                  onChange={(e) => setShCountriesInput(e.target.value)}
+                  disabled={!canManage || shActivating}
+                />
+              </div>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setShCountriesInput('VN')}
+                  disabled={!canManage || shActivating}
+                >
+                  Vietnam (VN)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setShCountriesInput('US, CA')}
+                  disabled={!canManage || shActivating}
+                >
+                  North America (US, CA)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setShCountriesInput('VN, SG, JP, KR, AU, TH, MY, HK')}
+                  disabled={!canManage || shActivating}
+                >
+                  APAC Hub
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setShCountriesInput('GB, DE, FR, NL, IT, ES, SE, CH')}
+                  disabled={!canManage || shActivating}
+                >
+                  Europe
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="stack-xs">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.85rem', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={shEnsureShipping}
+                onChange={(e) => setShEnsureShipping(e.target.checked)}
+                disabled={!canManage || shActivating}
+              />
+              <span>Ensure a Worldwide Standard Shipping fallback zone exists if no fallback zone is configured</span>
+            </label>
+
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: '0.85rem', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                data-testid="self-hosted-ack-checkbox"
+                checked={shAckCompliance}
+                onChange={(e) => setShAckCompliance(e.target.checked)}
+                disabled={!canManage || shActivating}
+                style={{ marginTop: 3 }}
+              />
+              <span>
+                <strong>Compliance Responsibility Acknowledgment:</strong> I confirm that as the self-hosted store operator, I am solely responsible for local tax, sanctions, consumer-protection, and payment compliance in the markets I activate.
+              </span>
+            </label>
+          </div>
+
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={!canManage || !shAckCompliance || shActivating}
+              data-testid="self-hosted-activate-btn"
+            >
+              <Globe2 size={15} aria-hidden="true" />
+              {shActivating
+                ? 'Activating Markets...'
+                : shMode === 'all_non_sanctioned'
+                  ? 'Enable All Standard Countries (Step-Up MFA)'
+                  : 'Enable Selected Countries (Step-Up MFA)'}
+            </button>
+            {shLastReport ? (
+              <Badge variant="success" data-testid="self-hosted-activation-result">
+                Active: {shLastReport.total_target_countries} countries · {shLastReport.tax_jurisdictions_configured} tax configs
+              </Badge>
+            ) : null}
+          </div>
+        </form>
+      ) : null}
 
       {loading && !readiness ? (
         <LoadingSkeleton rows={6} />

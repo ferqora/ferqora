@@ -1,0 +1,112 @@
+{
+  "theme_id": "ferqora-dawn",
+  "name": "Dawn — Minimalist Commerce",
+  "theme_version": "2.0.0",
+  "compatibility_version": "^1.0.0",
+  "locale": "en-US",
+  "is_default_preset": true,
+  "category": "Minimalist & Flagship",
+  "description": "Minimalist editorial commerce theme. Pure white surfaces, calm architectural proportions, 4:5 editorial cards, and crisp obsidian controls.",
+  "config": {
+    "tokens": {
+      "colors": {
+        "bg_canvas": "#FFFFFF",
+        "bg_surface": "#FFFFFF",
+        "bg_surface_muted": "#F6F6F4",
+        "border_subtle": "#E8E8E5",
+        "text_primary": "#121212",
+        "text_secondary": "#52525B",
+        "brand_primary": "#121212",
+        "brand_primary_hover": "#2B2B2B",
+        "text_on_brand": "#FFFFFF",
+        "accent_warm": "#006B4F"
+      },
+      "typography": {
+        "heading_font": "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
+        "body_font": "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
+        "mono_font": "JetBrains Mono, ui-monospace, monospace"
+      },
+      "radii": {
+        "card": "8px",
+        "button": "6px",
+        "input": "6px"
+      }
+    },
+    "sections": {
+      "announcement_bar": {
+        "type": "announcement_bar",
+        "enabled": true,
+        "text": "Complimentary shipping on orders over $120 · Use code WELCOME15 for 15% off your first order"
+      },
+      "hero": {
+        "type": "hero",
+        "eyebrow": "NEW SEASON · KOVA STUDIO",
+        "heading": "Quiet objects crafted for intentional living.",
+        "subheading": "Minimalist workspace audio, hand-thrown stoneware, and instant digital editions backed by transparent pricing.",
+        "cta_label": "Shop new arrivals",
+        "cta_href": "/products",
+        "secondary_cta_label": "Explore collections",
+        "secondary_cta_href": "/categories/workspace-audio",
+        "image_url": "/assets/demo/hero-dawn.webp"
+      },
+      "category_grid": {
+        "type": "category_grid",
+        "heading": "Shop by collection",
+        "subheading": "Curated everyday objects designed to last."
+      },
+      "featured_products": {
+        "type": "featured_products",
+        "heading": "Featured essentials",
+        "subheading": "Best-selling physical goods and instant digital releases.",
+        "limit": 8
+      },
+      "editorial_banner": {
+        "type": "editorial_banner",
+        "eyebrow": "CRAFTED TO ENDURE",
+        "heading": "Honest materials, small-batch precision.",
+        "body": "Every piece in our studio catalog is produced in numbered runs with recycled aluminum, kiln-fired clay, and vegetable-tanned leather.",
+        "cta_label": "Browse full catalog",
+        "cta_href": "/products",
+        "image_url": "/assets/demo/editorial-studio.webp"
+      },
+      "rich_text": {
+        "type": "rich_text",
+        "heading": "Designed for effortless commerce",
+        "body": "Transparent server-verified pricing, instant digital fulfillment, and privacy-first guest checkout with zero forced accounts."
+      },
+      "footer_links": {
+        "type": "footer_links",
+        "tagline": "Thoughtfully engineered objects for calm workspaces and modern homes.",
+        "copyright": "KOVA Studio & Goods"
+      }
+    },
+    "layout": {
+      "preset": "dawn",
+      "header_sticky": true,
+      "header_style": "minimal",
+      "hero_style": "split",
+      "card_aspect": "4/5",
+      "grid_columns_desktop": 4
+    },
+    "navigation": {
+      "show_search": true
+    },
+    "components": {
+      "quick_add": true,
+      "free_shipping_threshold_minor": 12000
+    },
+    "assets": [
+      {
+        "asset_key": "hero",
+        "url": "/assets/demo/hero-dawn.webp",
+        "mime_type": "image/webp",
+        "alt_text": "KOVA Studio minimalist workspace and ceramic collection"
+      }
+    ],
+    "responsive": {
+      "mobile_columns": 2,
+      "tablet_columns": 3,
+      "desktop_columns": 4
+    }
+  }
+}

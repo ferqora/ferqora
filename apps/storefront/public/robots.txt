@@ -6,4 +6,4 @@ Disallow: /cart
 Disallow: /checkout
 Disallow: /order-confirmation
 Disallow: /orders/lookup
-Sitemap: /api/v1/storefront/sitemap.xml
+Sitemap: /sitemap.xml

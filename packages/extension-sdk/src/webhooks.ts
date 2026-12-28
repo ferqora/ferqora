@@ -167,7 +167,7 @@ export function verifyWebhookSignature(
         if (Number.isSafeInteger(parsed)) timestamp = parsed;
       }
     } else if (rawK === 'v1') {
-      if (/^[0-9a-f]{64}$/i.test(rawV)) {
+      if (v1Candidates.length < 5 && /^[0-9a-f]{64}$/i.test(rawV)) {
         v1Candidates.push(rawV.toLowerCase());
       }
     } else if (rawK === 'kv') {
@@ -373,6 +373,7 @@ export class InMemoryWebhookIdempotencyStore implements WebhookIdempotencyStore 
 export class IdempotentWebhookProcessor<TData = Record<string, unknown>> {
   private readonly store: WebhookIdempotencyStore;
   private readonly handler: (delivery: VerifiedWebhookDelivery<TData>) => Promise<void> | void;
+  private readonly inFlight = new Set<string>();
 
   constructor(
     handler: (delivery: VerifiedWebhookDelivery<TData>) => Promise<void> | void,
@@ -385,11 +386,16 @@ export class IdempotentWebhookProcessor<TData = Record<string, unknown>> {
   async process(
     delivery: VerifiedWebhookDelivery<TData>
   ): Promise<{ readonly deduplicated: boolean; readonly eventId: string }> {
-    if (await this.store.hasProcessed(delivery.eventId)) {
+    if (this.inFlight.has(delivery.eventId) || (await this.store.hasProcessed(delivery.eventId))) {
       return { deduplicated: true, eventId: delivery.eventId };
     }
-    await this.handler(delivery);
-    await this.store.markProcessed(delivery.eventId);
-    return { deduplicated: false, eventId: delivery.eventId };
+    this.inFlight.add(delivery.eventId);
+    try {
+      await this.handler(delivery);
+      await this.store.markProcessed(delivery.eventId);
+      return { deduplicated: false, eventId: delivery.eventId };
+    } finally {
+      this.inFlight.delete(delivery.eventId);
+    }
   }
 }

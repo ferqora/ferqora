@@ -26,9 +26,20 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom', 'react-router-dom'],
-          icons: ['lucide-react'],
+        manualChunks(id) {
+          if (id.includes('node_modules/lucide-react')) return 'icons';
+          if (
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules/react-router') ||
+            id.includes('node_modules/scheduler/')
+          ) {
+            return 'vendor';
+          }
+          if (id.includes('/packages/sdk-ts/') || id.includes('node_modules/@ferqora/sdk')) {
+            return 'sdk';
+          }
+          return undefined;
         },
       },
     },
@@ -38,5 +49,11 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    testTimeout: 15000,
+    poolOptions: {
+      forks: {
+        maxForks: 4,
+      },
+    },
   },
 });

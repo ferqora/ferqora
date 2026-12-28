@@ -13,7 +13,7 @@ All notable changes to FERQORA are documented in this file. Format follows [Keep
   - **Composite Bundles & Atomic Reservation (`M3.2`):** `product_bundle_components` & `product_grouped_links` with ordered `FOR UPDATE` multi-SKU bundle reservation (`ferqora-catalog`, `ferqora-inventory`).
   - **Sandboxed WASM Policy Engine (`M3.3`):** Pure-Rust `#![forbid(unsafe_code)]` WebAssembly MVP interpreter in `ferqora-extension` with fuel metering, `<= 16 MiB` memory limit, and fail-closed host/WASI import rejection.
   - **POS Channel & Bounded GraphQL v2 (`M3.4`):** `pos_registers`, `pos_shifts`, offline idempotent POS sync & shift close reconciliation, plus read-only `POST /api/v2/storefront/graphql` guarded pre-DB (depth `<= 8`, complexity `<= 64`).
-  - **Financial-Reconciled ETL Migrator (`M3.5`):** Added workspace crate `crates/ferqora-migrator` and CLI `ferqora migrate-import --platform shopify|magento2`.
+  - **Financial-Reconciled ETL Migrator (`M3.5`):** Added workspace crate `crates/ferqora-migrator` and CLI `ferqora migrate-import --platform standard_csv|legacy_erp`.
   - **Enterprise SSO, SCIM, E-Invoicing & SIEM (`M3.6`):** OIDC/SAML SSO with instant SCIM session revocation, VN Decree 70 & EU Peppol UBL 2.1 e-invoicing (`ferqora-tax`), and `FQMF2` encrypted SIEM NDJSON exporter (`ferqora-observability`).
   - **API, SDK & UI Parity:** Expanded `specs/openapi-v1.yaml` to `200` paths / `243` operations (`100%` Axum parity), `@ferqora/sdk` (`26/26`), and Admin UI `/enterprise/v2-0` (`10/10` files / `24/24` Vitest).
 - **Wave 4 (`FERQORA Cloud` Control Plane, `M4.1`–`M4.5`, PR #31):**

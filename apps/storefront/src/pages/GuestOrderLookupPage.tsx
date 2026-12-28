@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Eye, EyeOff, Lock, PackageSearch } from 'lucide-react';
 import type { Order } from '@ferqora/sdk';
 import { useStorefront } from '../features/theme/ThemeContext';
+import { useI18n } from '../features/i18n/I18nContext';
 import { StatusBadge } from '../components/States';
 import { formatMoney } from '../lib/money';
 import { formatStorefrontError } from '../lib/sdk';
@@ -16,7 +17,9 @@ function toneForPayment(status: string): 'success' | 'warning' | 'danger' | 'neu
 }
 
 export default function GuestOrderLookupPage(): React.JSX.Element {
-  const { client, config, theme } = useStorefront();
+  const { client, theme } = useStorefront();
+  const { locale, localizePath } = useI18n();
+  const isVi = locale.startsWith('vi');
 
   const [orderNumber, setOrderNumber] = useState('');
   const [token, setToken] = useState('');
@@ -64,19 +67,22 @@ export default function GuestOrderLookupPage(): React.JSX.Element {
   return (
     <div style={{ maxWidth: 780, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 22 }}>
       <nav className="sf-breadcrumbs" aria-label="Breadcrumb">
-        <Link to="/">Home</Link>
+        <Link to={localizePath('/')}>{isVi ? 'Trang chủ' : 'Home'}</Link>
         <span aria-hidden="true">/</span>
-        <span aria-current="page">Guest Order Lookup</span>
+        <span aria-current="page">{isVi ? 'Tra cứu đơn hàng khách' : 'Guest Order Lookup'}</span>
       </nav>
 
       <section className="sf-card">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
           <PackageSearch size={24} color="var(--sf-brand-primary)" aria-hidden="true" />
-          <h1 style={{ fontSize: 'clamp(22px, 3vw, 30px)' }}>Track Your Guest Order</h1>
+          <h1 style={{ fontSize: 'clamp(22px, 3vw, 30px)' }}>
+            {isVi ? 'Tra cứu đơn hàng của bạn' : 'Track Your Guest Order'}
+          </h1>
         </div>
         <p style={{ margin: '0 0 18px', color: 'var(--sf-text-secondary)', fontSize: 14 }}>
-          Enter the order number and one-time guest lookup token shown when your order was placed. Your token is sent
-          via an encrypted HTTP header and is never exposed in page URLs.
+          {isVi
+            ? 'Nhập mã đơn hàng và mã tra cứu một lần được cấp khi đặt hàng. Mã tra cứu chỉ gửi qua HTTP header bảo mật, không bao giờ lộ trên URL.'
+            : 'Enter the order number and one-time guest lookup token shown when your order was placed. Your token is sent via an encrypted HTTP header and is never exposed in page URLs.'}
         </p>
 
         <form onSubmit={(e) => void handleLookup(e)} className="sf-form-grid">
@@ -151,7 +157,7 @@ export default function GuestOrderLookupPage(): React.JSX.Element {
                 Order <span className="sf-mono">{order.order_number}</span>
               </h2>
               <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--sf-text-secondary)' }}>
-                Placed {new Date(order.placed_at).toLocaleString(config.defaultLocale)}
+                Placed {new Date(order.placed_at).toLocaleString(locale)}
               </p>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -182,7 +188,7 @@ export default function GuestOrderLookupPage(): React.JSX.Element {
                     </span>
                   </div>
                   <span className="sf-tabular" style={{ fontWeight: 600 }}>
-                    {formatMoney(line.total_amount, config.defaultLocale)}
+                    {formatMoney(line.total_amount, locale)}
                   </span>
                 </div>
               ))}
@@ -192,25 +198,25 @@ export default function GuestOrderLookupPage(): React.JSX.Element {
           <div style={{ borderTop: '1px solid var(--sf-border-subtle)', paddingTop: 12 }}>
             <div className="sf-summary-row">
               <span>Subtotal</span>
-              <span className="sf-tabular">{formatMoney(order.subtotal, config.defaultLocale)}</span>
+              <span className="sf-tabular">{formatMoney(order.subtotal, locale)}</span>
             </div>
             {order.discount_total.amount_minor > 0 ? (
               <div className="sf-summary-row" style={{ color: 'var(--sf-success-text)' }}>
                 <span>Discounts</span>
-                <span className="sf-tabular">-{formatMoney(order.discount_total, config.defaultLocale)}</span>
+                <span className="sf-tabular">-{formatMoney(order.discount_total, locale)}</span>
               </div>
             ) : null}
             <div className="sf-summary-row">
               <span>Shipping</span>
-              <span className="sf-tabular">{formatMoney(order.shipping_total, config.defaultLocale)}</span>
+              <span className="sf-tabular">{formatMoney(order.shipping_total, locale)}</span>
             </div>
             <div className="sf-summary-row">
               <span>Tax</span>
-              <span className="sf-tabular">{formatMoney(order.tax_total, config.defaultLocale)}</span>
+              <span className="sf-tabular">{formatMoney(order.tax_total, locale)}</span>
             </div>
             <div className="sf-summary-row sf-summary-total">
               <span>Order Total</span>
-              <span className="sf-tabular">{formatMoney(order.total, config.defaultLocale)}</span>
+              <span className="sf-tabular">{formatMoney(order.total, locale)}</span>
             </div>
           </div>
         </section>

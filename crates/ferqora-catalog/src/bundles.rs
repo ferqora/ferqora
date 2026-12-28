@@ -202,15 +202,35 @@ impl PgBundleRepository {
         .fetch_all(pool)
         .await?;
 
-        let mut out = Vec::with_capacity(rows.len());
-        for r in rows {
-            let comp_rows: Vec<(Uuid, i32, i32)> = sqlx::query_as(
-                "SELECT component_variant_id, quantity_per_unit, position FROM product_bundle_components WHERE store_id = $1 AND bundle_id = $2 ORDER BY position ASC",
+        let bundle_ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
+        let all_comp_rows: Vec<(Uuid, Uuid, i32, i32)> = if bundle_ids.is_empty() {
+            Vec::new()
+        } else {
+            sqlx::query_as(
+                r#"
+                SELECT bundle_id, component_variant_id, quantity_per_unit, position
+                  FROM product_bundle_components
+                 WHERE store_id = $1 AND bundle_id = ANY($2)
+                 ORDER BY bundle_id, position ASC
+                "#,
             )
             .bind(store_uuid)
-            .bind(r.0)
+            .bind(&bundle_ids)
             .fetch_all(pool)
-            .await?;
+            .await?
+        };
+        let mut by_bundle: std::collections::HashMap<Uuid, Vec<BundleComponentView>> =
+            std::collections::HashMap::with_capacity(bundle_ids.len());
+        for (bid, cid, q, p) in all_comp_rows {
+            by_bundle.entry(bid).or_default().push(BundleComponentView {
+                component_variant_id: VariantId::from_uuid(cid),
+                quantity_per_unit: q,
+                position: p,
+            });
+        }
+
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
             out.push(ProductBundleView {
                 id: r.0,
                 store_id: scope.store_id(),
@@ -219,14 +239,7 @@ impl PgBundleRepository {
                 bundle_kind: r.3,
                 pricing_mode: r.4,
                 active: r.5,
-                components: comp_rows
-                    .into_iter()
-                    .map(|(cid, q, p)| BundleComponentView {
-                        component_variant_id: VariantId::from_uuid(cid),
-                        quantity_per_unit: q,
-                        position: p,
-                    })
-                    .collect(),
+                components: by_bundle.remove(&r.0).unwrap_or_default(),
                 updated_at: r.6,
             });
         }

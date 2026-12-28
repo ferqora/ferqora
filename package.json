@@ -1,0 +1,22 @@
+{
+  "name": "ferqora-cloud-workspace",
+  "version": "2.0.0-preview.1",
+  "private": true,
+  "description": "FERQORA Cloud — Root convenience scripts for local development, demo seeding, and frontend builds",
+  "scripts": {
+    "dev": "node scripts/dev-local.mjs",
+    "dev:frontend": "node scripts/dev-local.mjs --frontend-only",
+    "seed:demo": "node scripts/dev-local.mjs --seed-only",
+    "totp": "node scripts/dev-local.mjs --totp-only",
+    "build:ui": "npm --prefix packages/ui run build",
+    "build:sdk": "npm --prefix packages/sdk-ts run build",
+    "build:web": "npm --prefix apps/web run build",
+    "test:ui": "npm --prefix packages/ui test",
+    "test:sdk": "npm --prefix packages/sdk-ts test",
+    "test:mcp": "npm --prefix packages/mcp-server test",
+    "test:ssr": "npm --prefix apps/storefront run test:ssr",
+    "test:web": "npm --prefix apps/web test",
+    "build:frontend": "npm --prefix packages/ui run build && npm --prefix packages/sdk-ts run build && npm --prefix apps/admin run build && npm --prefix apps/storefront run build && npm --prefix apps/web run build",
+    "test:frontend": "npm --prefix packages/ui test && npm --prefix packages/sdk-ts test && npm --prefix packages/mcp-server test && npm --prefix apps/admin test && npm --prefix apps/storefront test && npm --prefix apps/storefront run test:ssr && npm --prefix apps/web test"
+  }
+}

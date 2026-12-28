@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, CheckCircle2, Clock, Copy, KeyRound, PackageSearch, RefreshCw, ShieldAlert } from 'lucide-react';
-import type { Order } from '@ferqora/sdk';
+import { Check, CheckCircle2, Clock, Copy, KeyRound, PackageSearch, QrCode, RefreshCw, ShieldAlert } from 'lucide-react';
+import type { Order, SeaQrPayloadView, VietQrIntentView } from '@ferqora/sdk';
 import { useCart } from '../features/cart/CartContext';
+import { useI18n } from '../features/i18n/I18nContext';
 import { useStorefront } from '../features/theme/ThemeContext';
 import { EmptyState, StatusBadge } from '../components/States';
 import { formatMoney } from '../lib/money';
@@ -17,9 +18,15 @@ function paymentStatusTone(status: string): 'success' | 'warning' | 'danger' | '
 
 export default function OrderConfirmationPage(): React.JSX.Element {
   const { client, config, theme } = useStorefront();
+  const { locale, localizePath } = useI18n();
   const { lastReceipt } = useCart();
 
   const [liveOrder, setLiveOrder] = useState<Order | null>(null);
+  const [vietqr, setVietqr] = useState<VietQrIntentView | null>(null);
+  const [seaQr] = useState<SeaQrPayloadView | null>(null);
+  const [vnpayUrl, setVnpayUrl] = useState<string | null>(null);
+  const [momoUrl, setMomoUrl] = useState<string | null>(null);
+  const [zalopayUrl, setZalopayUrl] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -67,13 +74,83 @@ export default function OrderConfirmationPage(): React.JSX.Element {
     };
   }, [client, lastReceipt]);
 
+  // Automatically fetch live VietQR / VNPay / MoMo / ZaloPay (VND) or SEA EMVCo QR (THB/SGD/MYR/IDR)
+  useEffect(() => {
+    if (!lastReceipt) return;
+    const { confirmation: recConf, quote: recQuote } = lastReceipt;
+    if (recConf.status === 'completed') return;
+    let active = true;
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : '';
+    const returnUrl = origin ? `${origin}${localizePath('/order-confirmation')}` : localizePath('/order-confirmation');
+    const safeExternalPaymentUrl = (url?: string | null): string | null => {
+      if (!url) return null;
+      const trimmed = url.trim();
+      if (trimmed.startsWith('https://')) return trimmed;
+      if (import.meta.env.DEV && trimmed.startsWith('http://127.0.0.1')) return trimmed;
+      return null;
+    };
+
+    if (recQuote.currency === 'VND') {
+      if (typeof client.storefrontCreateOrderVietQr === 'function') {
+        client
+          .storefrontCreateOrderVietQr(recConf.order_id)
+          .then((qr) => {
+            if (active) setVietqr(qr);
+          })
+          .catch(() => {});
+      }
+      if (typeof client.storefrontCreateVnpayUrl === 'function') {
+        client
+          .storefrontCreateVnpayUrl(recConf.order_id, {
+            return_url: returnUrl,
+            locale: locale.startsWith('vi') ? 'vn' : 'en',
+          })
+          .then((res) => {
+            const safe = safeExternalPaymentUrl(res.payment_url);
+            if (active && safe) setVnpayUrl(safe);
+          })
+          .catch(() => {});
+      }
+      if (typeof client.storefrontCreateMomoUrl === 'function') {
+        client
+          .storefrontCreateMomoUrl(recConf.order_id, {
+            return_url: returnUrl,
+            ipn_url: '',
+          })
+          .then((res) => {
+            const safe = safeExternalPaymentUrl(res.pay_url);
+            if (active && safe) setMomoUrl(safe);
+          })
+          .catch(() => {});
+      }
+      if (typeof client.storefrontCreateZaloPayUrl === 'function') {
+        client
+          .storefrontCreateZaloPayUrl(recConf.order_id, {
+            return_url: returnUrl,
+            ipn_url: '',
+          })
+          .then((res) => {
+            const safe = safeExternalPaymentUrl(res.order_url);
+            if (active && safe) setZalopayUrl(safe);
+          })
+          .catch(() => {});
+      }
+    }
+    return () => {
+      active = false;
+    };
+  }, [client, config.apiBaseUrl, lastReceipt, locale, localizePath]);
+
   if (!lastReceipt) {
     return (
       <EmptyState
         title="No recent order confirmation in this session"
         description="Already placed an order? Use your order number and guest lookup token to view live status."
         action={
-          <Link to="/orders/lookup" className="sf-btn sf-btn-primary">
+          <Link to={localizePath('/orders/lookup')} className="sf-btn sf-btn-primary">
             <PackageSearch size={16} aria-hidden="true" />
             Look up an order
           </Link>
@@ -148,8 +225,8 @@ export default function OrderConfirmationPage(): React.JSX.Element {
               {isPaid
                 ? 'Order Confirmed & Paid'
                 : isFailed
-                  ? 'Payment Failed — Order Not Paid'
-                  : 'Order Placed — Payment Pending Confirmation'}
+                  ? 'Payment Failed: Order Not Paid'
+                  : 'Order Placed: Payment Pending Confirmation'}
             </h1>
             <p style={{ margin: '4px 0 0', color: 'var(--sf-text-secondary)', fontSize: 14 }}>
               Order <strong className="sf-mono" data-testid="confirmed-order-number">{confirmation.order_number}</strong> · Confirmation for {customerEmail}
@@ -167,6 +244,144 @@ export default function OrderConfirmationPage(): React.JSX.Element {
             <StatusBadge label={`Fulfillment: ${liveOrder.fulfillment_status}`} tone="neutral" />
           ) : null}
         </div>
+
+        {vietqr && !isPaid && (
+          <div
+            data-testid="storefront-vietqr-box"
+            style={{
+              border: '1px solid var(--sf-border)',
+              borderRadius: 12,
+              padding: 16,
+              marginBottom: 16,
+              display: 'flex',
+              gap: 16,
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              background: 'var(--sf-bg-subtle)',
+            }}
+          >
+            <img
+              src={vietqr.qr_image_url}
+              alt={`VietQR ${vietqr.transfer_code}`}
+              style={{ width: 152, height: 152, borderRadius: 8, background: '#fff' }}
+            />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                <QrCode size={16} aria-hidden="true" />
+                <span>
+                  {locale.startsWith('vi')
+                    ? 'Quét mã VietQR để thanh toán tức thì'
+                    : 'Scan VietQR for Instant Bank Transfer'}
+                </span>
+              </div>
+              <div>
+                {locale.startsWith('vi') ? 'Số tiền:' : 'Amount:'}{' '}
+                <strong className="sf-mono">{formatMoney({ amount_minor: vietqr.amount_minor, currency: vietqr.currency }, locale)}</strong>
+              </div>
+              <div>
+                {locale.startsWith('vi') ? 'Nội dung chuyển khoản:' : 'Transfer Memo:'}{' '}
+                <code className="sf-mono">{vietqr.transfer_code}</code>
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--sf-text-secondary)' }}>
+                {vietqr.account_number} &middot; {vietqr.account_name}
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                {vnpayUrl && (
+                  <a
+                    href={vnpayUrl}
+                    rel="noopener noreferrer"
+                    className="sf-btn sf-btn-primary"
+                    data-testid="storefront-vnpay-link"
+                  >
+                    {locale.startsWith('vi') ? 'Thanh toán qua VNPay' : 'Pay via VNPay'}
+                  </a>
+                )}
+                {momoUrl && (
+                  <a
+                    href={momoUrl}
+                    rel="noopener noreferrer"
+                    className="sf-btn sf-btn-secondary"
+                    data-testid="storefront-momo-link"
+                  >
+                    {locale.startsWith('vi') ? 'Ví MoMo' : 'MoMo Wallet'}
+                  </a>
+                )}
+                {zalopayUrl && (
+                  <a
+                    href={zalopayUrl}
+                    rel="noopener noreferrer"
+                    className="sf-btn sf-btn-secondary"
+                    data-testid="storefront-zalopay-link"
+                  >
+                    {locale.startsWith('vi') ? 'Ví ZaloPay' : 'ZaloPay'}
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!isPaid && !vietqr && (vnpayUrl || momoUrl || zalopayUrl) && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+            {vnpayUrl && (
+              <a
+                href={vnpayUrl}
+                rel="noopener noreferrer"
+                className="sf-btn sf-btn-primary"
+                data-testid="storefront-vnpay-link"
+              >
+                {locale.startsWith('vi') ? 'Thanh toán ngay qua VNPay' : 'Pay now via VNPay'}
+              </a>
+            )}
+            {momoUrl && (
+              <a
+                href={momoUrl}
+                rel="noopener noreferrer"
+                className="sf-btn sf-btn-secondary"
+                data-testid="storefront-momo-link"
+              >
+                {locale.startsWith('vi') ? 'Thanh toán Ví MoMo' : 'Pay with MoMo'}
+              </a>
+            )}
+            {zalopayUrl && (
+              <a
+                href={zalopayUrl}
+                rel="noopener noreferrer"
+                className="sf-btn sf-btn-secondary"
+                data-testid="storefront-zalopay-link"
+              >
+                {locale.startsWith('vi') ? 'Thanh toán ZaloPay' : 'Pay with ZaloPay'}
+              </a>
+            )}
+          </div>
+        )}
+
+        {!isPaid && seaQr && (
+          <div
+            data-testid="storefront-seaqr-box"
+            style={{
+              border: '1px solid var(--sf-border)',
+              borderRadius: 12,
+              padding: 16,
+              marginBottom: 16,
+              background: 'var(--sf-bg-subtle)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, marginBottom: 6 }}>
+              <QrCode size={16} aria-hidden="true" />
+              <span>
+                {seaQr.rail_name} ({seaQr.country_code} / {seaQr.currency})
+              </span>
+            </div>
+            <div style={{ fontSize: 13, marginBottom: 6 }}>
+              {locale.startsWith('vi') ? 'Mã tham chiếu:' : 'Reference:'}{' '}
+              <code className="sf-mono">{seaQr.reference}</code>
+            </div>
+            <code className="sf-mono" style={{ fontSize: 11, wordBreak: 'break-all', display: 'block' }}>
+              {seaQr.emvco_qr_payload}
+            </code>
+          </div>
+        )}
 
         {!isPaid && !isFailed ? (
           <div className="sf-alert sf-alert-warning" role="status" style={{ marginBottom: 16 }} data-testid="payment-pending-notice">
@@ -244,11 +459,11 @@ export default function OrderConfirmationPage(): React.JSX.Element {
               {refreshing ? 'Checking server status...' : 'Refresh Live Payment & Order Status'}
             </button>
           ) : null}
-          <Link to="/orders/lookup" className="sf-btn sf-btn-primary">
+          <Link to={localizePath('/orders/lookup')} className="sf-btn sf-btn-primary">
             <PackageSearch size={15} aria-hidden="true" />
             Open Guest Order Lookup
           </Link>
-          <Link to="/products" className="sf-btn sf-btn-ghost">
+          <Link to={localizePath('/products')} className="sf-btn sf-btn-ghost">
             Continue Shopping
           </Link>
         </div>
@@ -258,29 +473,29 @@ export default function OrderConfirmationPage(): React.JSX.Element {
         <h2 style={{ fontSize: 18, marginBottom: 12 }}>Authoritative Financial Summary</h2>
         <div className="sf-summary-row">
           <span>Subtotal</span>
-          <span className="sf-tabular">{formatMoney(liveOrder?.subtotal ?? quote.subtotal, config.defaultLocale)}</span>
+          <span className="sf-tabular">{formatMoney(liveOrder?.subtotal ?? quote.subtotal, locale)}</span>
         </div>
         {(liveOrder?.discount_total ?? quote.discount_total).amount_minor > 0 ? (
           <div className="sf-summary-row" style={{ color: 'var(--sf-success-text)' }}>
             <span>Discounts</span>
             <span className="sf-tabular">
-              -{formatMoney(liveOrder?.discount_total ?? quote.discount_total, config.defaultLocale)}
+              -{formatMoney(liveOrder?.discount_total ?? quote.discount_total, locale)}
             </span>
           </div>
         ) : null}
         <div className="sf-summary-row">
           <span>Shipping</span>
           <span className="sf-tabular">
-            {formatMoney(liveOrder?.shipping_total ?? quote.shipping_total, config.defaultLocale)}
+            {formatMoney(liveOrder?.shipping_total ?? quote.shipping_total, locale)}
           </span>
         </div>
         <div className="sf-summary-row">
           <span>{quote.tax_inclusive ? 'Tax (included)' : 'Tax'}</span>
-          <span className="sf-tabular">{formatMoney(liveOrder?.tax_total ?? quote.tax_total, config.defaultLocale)}</span>
+          <span className="sf-tabular">{formatMoney(liveOrder?.tax_total ?? quote.tax_total, locale)}</span>
         </div>
         <div className="sf-summary-row sf-summary-total">
           <span>Total</span>
-          <span className="sf-tabular">{formatMoney(liveOrder?.total ?? quote.grand_total, config.defaultLocale)}</span>
+          <span className="sf-tabular">{formatMoney(liveOrder?.total ?? quote.grand_total, locale)}</span>
         </div>
       </section>
     </div>

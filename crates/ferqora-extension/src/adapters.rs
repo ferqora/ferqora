@@ -18,6 +18,8 @@ const ALLOWED_ADAPTER_KINDS: &[&str] = &[
     "valkey",
     "meilisearch",
     "typesense",
+    "momo",
+    "zalopay",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,7 +64,11 @@ fn validate_adapter_endpoint(raw: Option<&str>) -> Result<Option<String>, Domain
         message: "Adapter endpoint_url must be a valid URL".to_string(),
     })?;
     let scheme = parsed.scheme();
-    if !matches!(scheme, "https" | "http" | "rediss" | "redis") {
+    if matches!(scheme, "https" | "http") {
+        let validated = ferqora_foundation::validate_outbound_http_url(s)?;
+        return Ok(Some(validated));
+    }
+    if !matches!(scheme, "rediss" | "redis") {
         return Err(DomainError::Validation {
             code: "INVALID_ADAPTER_SCHEME",
             message: "Unsupported adapter endpoint URL scheme".to_string(),
@@ -286,5 +292,237 @@ impl PgAdapterConfigRepository {
             &blob,
         )?;
         Ok(Some(String::from_utf8_lossy(&plain).to_string()))
+    }
+}
+
+// =============================================================================
+// LIVE MEILISEARCH & TYPESENSE HTTP SEARCH CLIENTS
+// =============================================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchIndexDocument {
+    pub id: String,
+    pub store_id: String,
+    pub handle: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub price_minor: Option<i64>,
+    pub currency: Option<String>,
+    pub category_handles: Vec<String>,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchQueryResponse {
+    pub hits: Vec<serde_json::Value>,
+    pub estimated_total_hits: u64,
+    pub processing_time_ms: u64,
+}
+
+#[derive(Clone)]
+pub struct MeilisearchHttpClient {
+    base_url: String,
+    api_key: Option<String>,
+    http: reqwest::Client,
+}
+
+impl std::fmt::Debug for MeilisearchHttpClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MeilisearchHttpClient")
+            .field("base_url", &self.base_url)
+            .field("api_key", &self.api_key.as_ref().map(|_| "[REDACTED]"))
+            .finish()
+    }
+}
+
+impl MeilisearchHttpClient {
+    pub fn new(base_url: &str, api_key: Option<String>) -> Result<Self, DomainError> {
+        let validated =
+            validate_adapter_endpoint(Some(base_url))?.ok_or_else(|| DomainError::Validation {
+                code: "MISSING_MEILISEARCH_URL",
+                message: "Meilisearch endpoint_url is required".to_string(),
+            })?;
+        let http = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| DomainError::Conflict {
+                code: "MEILISEARCH_HTTP_CLIENT_ERROR",
+                message: format!("Failed to build Meilisearch HTTP client: {e}"),
+            })?;
+        Ok(Self {
+            base_url: validated.trim_end_matches('/').to_string(),
+            api_key: api_key.filter(|k| !k.trim().is_empty()),
+            http,
+        })
+    }
+
+    fn apply_auth(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        if let Some(ref key) = self.api_key {
+            req.bearer_auth(key)
+        } else {
+            req
+        }
+    }
+
+    pub async fn health(&self) -> Result<bool, DomainError> {
+        let url = format!("{}/health", self.base_url);
+        let resp = self
+            .apply_auth(self.http.get(&url))
+            .send()
+            .await
+            .map_err(|e| DomainError::Conflict {
+                code: "MEILISEARCH_HEALTH_ERROR",
+                message: format!("Meilisearch health check failed: {e}"),
+            })?;
+        Ok(resp.status().is_success())
+    }
+
+    pub async fn upsert_documents(
+        &self,
+        index_uid: &str,
+        docs: &[SearchIndexDocument],
+    ) -> Result<serde_json::Value, DomainError> {
+        let url = format!("{}/indexes/{}/documents", self.base_url, index_uid.trim());
+        let resp = self
+            .apply_auth(self.http.post(&url).json(docs))
+            .send()
+            .await
+            .map_err(|e| DomainError::Conflict {
+                code: "MEILISEARCH_UPSERT_ERROR",
+                message: format!("Meilisearch upsert failed: {e}"),
+            })?;
+        if !resp.status().is_success() {
+            return Err(DomainError::Conflict {
+                code: "MEILISEARCH_UPSERT_HTTP_STATUS",
+                message: format!(
+                    "Meilisearch upsert returned HTTP {}",
+                    resp.status().as_u16()
+                ),
+            });
+        }
+        resp.json().await.map_err(|e| DomainError::Conflict {
+            code: "MEILISEARCH_UPSERT_DECODE_ERROR",
+            message: format!("Meilisearch upsert decode error: {e}"),
+        })
+    }
+
+    pub async fn search(
+        &self,
+        index_uid: &str,
+        query: &str,
+        limit: usize,
+        offset: usize,
+        filter: Option<&str>,
+    ) -> Result<SearchQueryResponse, DomainError> {
+        let url = format!("{}/indexes/{}/search", self.base_url, index_uid.trim());
+        let mut payload = serde_json::json!({
+            "q": query,
+            "limit": limit.clamp(1, 100),
+            "offset": offset,
+        });
+        if let Some(f) = filter.filter(|s| !s.trim().is_empty()) {
+            payload["filter"] = serde_json::Value::String(f.to_string());
+        }
+        let resp = self
+            .apply_auth(self.http.post(&url).json(&payload))
+            .send()
+            .await
+            .map_err(|e| DomainError::Conflict {
+                code: "MEILISEARCH_SEARCH_ERROR",
+                message: format!("Meilisearch search failed: {e}"),
+            })?;
+        if !resp.status().is_success() {
+            return Err(DomainError::Conflict {
+                code: "MEILISEARCH_SEARCH_HTTP_STATUS",
+                message: format!(
+                    "Meilisearch search returned HTTP {}",
+                    resp.status().as_u16()
+                ),
+            });
+        }
+        let body: serde_json::Value = resp.json().await.map_err(|e| DomainError::Conflict {
+            code: "MEILISEARCH_SEARCH_DECODE_ERROR",
+            message: format!("Meilisearch search decode error: {e}"),
+        })?;
+        Ok(SearchQueryResponse {
+            hits: body
+                .get("hits")
+                .and_then(serde_json::Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+            estimated_total_hits: body
+                .get("estimatedTotalHits")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0),
+            processing_time_ms: body
+                .get("processingTimeMs")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn meilisearch_client_indexes_and_searches_over_http() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0_u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let json_resp = if req.contains("/documents") {
+                    r#"{"taskUid":42,"status":"enqueued"}"#
+                } else {
+                    r#"{"hits":[{"id":"p1","title":"Ca phe sua da"}],"estimatedTotalHits":1,"processingTimeMs":2}"#
+                };
+                let http_resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json_resp.len(),
+                    json_resp
+                );
+                stream.write_all(http_resp.as_bytes()).await.unwrap();
+            }
+        });
+
+        let client =
+            MeilisearchHttpClient::new(&format!("http://{addr}"), Some("master_key".to_string()))
+                .unwrap();
+        let task = client
+            .upsert_documents(
+                "products",
+                &[SearchIndexDocument {
+                    id: "p1".to_string(),
+                    store_id: "s1".to_string(),
+                    handle: "ca-phe-sua-da".to_string(),
+                    title: "Cà phê sữa đá".to_string(),
+                    description: Some("Robusta Đắk Lắk".to_string()),
+                    price_minor: Some(39_000),
+                    currency: Some("VND".to_string()),
+                    category_handles: vec!["ca-phe".to_string()],
+                    active: true,
+                }],
+            )
+            .await
+            .unwrap();
+        assert_eq!(task["taskUid"], 42);
+
+        let res = client
+            .search("products", "ca phe", 10, 0, Some("store_id = 's1'"))
+            .await
+            .unwrap();
+        assert_eq!(res.estimated_total_hits, 1);
+        assert_eq!(res.hits[0]["id"], "p1");
+
+        server.await.unwrap();
     }
 }
