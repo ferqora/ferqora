@@ -184,7 +184,7 @@ async fn p5_12g_01_fresh_v0_to_v18_live_v17_upgrade_and_rollback_roundtrip() {
     let applied = MigrationRunner::run_pending_migrations(&pool)
         .await
         .expect("fresh v0 -> v33 migration");
-    assert_eq!(applied, (1..=32).collect::<Vec<i64>>());
+    assert_eq!(applied, (1..=33).collect::<Vec<i64>>());
     assert_eq!(MigrationRunner::current_version(&pool).await.unwrap(), 33);
 
     // Verify exact 3 new tables exist and ZERO 4th sanctions-feed table exists
