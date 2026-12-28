@@ -180,12 +180,12 @@ async fn p5_12g_01_fresh_v0_to_v18_live_v17_upgrade_and_rollback_roundtrip() {
     let (db_name, pool) = create_isolated_db("fq_p512g01_mig").await;
     assert_eq!(LATEST_SCHEMA_VERSION, 33);
 
-    // 1. Fresh v0 -> v32 via MigrationRunner
+    // 1. Fresh v0 -> v33 via MigrationRunner
     let applied = MigrationRunner::run_pending_migrations(&pool)
         .await
-        .expect("fresh v0 -> v32 migration");
+        .expect("fresh v0 -> v33 migration");
     assert_eq!(applied, (1..=32).collect::<Vec<i64>>());
-    assert_eq!(MigrationRunner::current_version(&pool).await.unwrap(), 32);
+    assert_eq!(MigrationRunner::current_version(&pool).await.unwrap(), 33);
 
     // Verify exact 3 new tables exist and ZERO 4th sanctions-feed table exists
     type TableCheckTuple = (
@@ -257,6 +257,7 @@ async fn p5_12g_01_fresh_v0_to_v18_live_v17_upgrade_and_rollback_roundtrip() {
 
     // 2. Roll back 0023..0018 -> v17, seed real historical v17 rows, then live-upgrade v17 -> v23
     for down_sql in [
+        include_str!("../../../db/migrations/0033_customer_portal_and_commerce_suite.down.sql"),
         include_str!("../../../db/migrations/0032_production_indexes_and_oidc_pkce.down.sql"),
         include_str!("../../../db/migrations/0031_wave6_media_wallets_automation.down.sql"),
         include_str!("../../../db/migrations/0030_wave5_roadmap_closure.down.sql"),
@@ -350,7 +351,7 @@ async fn p5_12g_01_fresh_v0_to_v18_live_v17_upgrade_and_rollback_roundtrip() {
         .expect("live upgrade v17 -> v28");
     assert_eq!(
         upgraded,
-        vec![18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]
+        vec![18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]
     );
 
     // Verify all v17 historical rows preserved unmodified and additive FKs are NULL

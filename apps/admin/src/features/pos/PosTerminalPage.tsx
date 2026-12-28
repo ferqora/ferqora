@@ -244,10 +244,10 @@ export const PosTerminalPage: React.FC = () => {
 
       <ErrorBanner error={error} />
 
-      <div className="grid-2" style={{ alignItems: 'start', gap: 16 }}>
-        <div className="card stack">
-          <form onSubmit={handleBarcodeScan} className="row" style={{ gap: 8 }}>
-            <div style={{ flex: 1, position: 'relative' }}>
+      <div className="grid-2" style={{ alignItems: 'start', gap: 20 }}>
+        <section className="card stack-md" aria-label={isVi ? 'Danh mục sản phẩm POS' : 'POS Product Catalog'}>
+          <form onSubmit={handleBarcodeScan} className="row" style={{ gap: 10 }}>
+            <div style={{ flex: 1, minWidth: 200 }}>
               <input
                 className="input"
                 aria-label={isVi ? 'Quét mã vạch hoặc SKU' : 'Scan barcode or SKU'}
@@ -260,7 +260,7 @@ export const PosTerminalPage: React.FC = () => {
                 onChange={(e) => setBarcodeInput(e.target.value)}
               />
             </div>
-            <button type="submit" className="btn btn-primary btn-sm">
+            <button type="submit" className="btn btn-primary">
               <Barcode size={14} aria-hidden="true" />
               {isVi ? 'Quét' : 'Scan'}
             </button>
@@ -272,8 +272,8 @@ export const PosTerminalPage: React.FC = () => {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))',
-                gap: 10,
+                gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+                gap: 12,
               }}
             >
               {products.flatMap((p) =>
@@ -281,25 +281,17 @@ export const PosTerminalPage: React.FC = () => {
                   <button
                     key={v.id}
                     type="button"
-                    className="card"
-                    style={{
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      padding: 12,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 4,
-                    }}
+                    className="pos-product-tile"
                     onClick={() => addProductToCart(p, vIdx)}
                   >
-                    <strong style={{ fontSize: '0.86rem' }}>
+                    <strong style={{ fontSize: '0.86rem', lineHeight: 1.35 }}>
                       {p.title}
                       {p.variants.length > 1 ? ` (${v.title})` : ''}
                     </strong>
                     <span className="muted mono" style={{ fontSize: '0.75rem' }}>
                       {v.sku}
                     </span>
-                    <span className="mono" style={{ fontWeight: 700, color: 'var(--brand-primary)' }}>
+                    <span className="mono" style={{ fontWeight: 700, color: 'var(--brand-primary)', marginTop: 'auto' }}>
                       {formatMoney(v.price.amount_minor ?? 0, v.price.currency ?? currency)}
                     </span>
                   </button>
@@ -307,9 +299,9 @@ export const PosTerminalPage: React.FC = () => {
               )}
             </div>
           )}
-        </div>
+        </section>
 
-        <div className="card stack">
+        <section className="card stack-md" aria-label={isVi ? 'Giỏ hàng & Thanh toán tại quầy' : 'POS Cart & Checkout'}>
           <div className="row-between">
             <h3 className="row" style={{ gap: 8, fontSize: '0.96rem' }}>
               <ShoppingCart size={16} aria-hidden="true" />
@@ -422,10 +414,18 @@ export const PosTerminalPage: React.FC = () => {
             </div>
           )}
 
-          <div className="card" style={{ background: 'var(--bg-canvas)' }}>
+          <div
+            className="stack-sm"
+            style={{
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '14px 16px',
+            }}
+          >
             <div className="row-between">
               <span>{isVi ? 'Tổng cộng:' : 'Total:'}</span>
-              <strong className="mono" style={{ fontSize: '1.1rem' }}>
+              <strong className="mono" style={{ fontSize: '1.12rem' }}>
                 {formatMoney(subtotalMinor, currency)}
               </strong>
             </div>
@@ -442,6 +442,7 @@ export const PosTerminalPage: React.FC = () => {
           <button
             type="button"
             className="btn btn-primary"
+            style={{ width: '100%', minHeight: 40 }}
             disabled={cart.length === 0 || submitting}
             onClick={() => void handleCheckoutPos()}
           >
@@ -456,7 +457,7 @@ export const PosTerminalPage: React.FC = () => {
           </button>
 
           {lastReceipt && (
-            <div className="card stack-sm" style={{ borderColor: 'var(--brand-primary)' }}>
+            <div className="card stack-sm" style={{ border: '1px solid var(--brand-primary)' }}>
               <div className="row-between">
                 <strong>
                   {isVi ? 'Hóa đơn gần nhất' : 'Last Receipt'}: {lastReceipt.orderNumber}
@@ -486,7 +487,7 @@ export const PosTerminalPage: React.FC = () => {
               )}
             </div>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

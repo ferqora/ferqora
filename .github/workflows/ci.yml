@@ -205,8 +205,8 @@ jobs:
           npm ci --no-audit --no-fund
           npm run lint
           npm run typecheck
-          npm test
           npm run build
+          npm test
 
   rust-and-postgres-invariants:
     name: PG16 Migrations (v1..v33), Rustfmt, Clippy, Workspace & P5-05 Stripe Local Tests

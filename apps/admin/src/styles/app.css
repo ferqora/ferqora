@@ -1,4 +1,4 @@
-/* FERQORA Admin Dashboard — Sovereign Emerald Operations Design System */
+/* FERQORA Admin Dashboard: Sovereign Emerald Operations Design System */
 
 *,
 *::before,
@@ -641,10 +641,16 @@ a:hover {
   align-items: start;
 }
 
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 .stack-xs {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
 }
 
 .stack-sm {
@@ -663,6 +669,17 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
+}
+
+.muted,
+.text-muted {
+  color: var(--text-secondary);
+}
+
+.text-sm {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
 }
 
 .row {
@@ -839,7 +856,9 @@ a:hover {
   gap: 5px;
 }
 
-.field-label {
+.field-label,
+.form-label,
+.label {
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--text-primary);
@@ -936,12 +955,14 @@ a:hover {
   overflow-x: auto;
 }
 
-.data-table {
+.data-table,
+.table {
   width: 100%;
   border-collapse: collapse;
 }
 
-.data-table th {
+.data-table th,
+.table th {
   text-align: left;
   padding: 9px 14px;
   font-size: 0.74rem;
@@ -952,18 +973,21 @@ a:hover {
   white-space: nowrap;
 }
 
-.data-table td {
+.data-table td,
+.table td {
   padding: 11px 14px;
   border-bottom: 1px solid #EFEFEF;
   vertical-align: middle;
   font-size: 0.84rem;
 }
 
-.data-table tbody tr:last-child td {
+.data-table tbody tr:last-child td,
+.table tbody tr:last-child td {
   border-bottom: none;
 }
 
-.data-table tbody tr:hover {
+.data-table tbody tr:hover,
+.table tbody tr:hover {
   background: #F9F9F9;
 }
 
@@ -1006,24 +1030,53 @@ a:hover {
   margin-bottom: var(--space-4);
 }
 
-.tab-btn {
+.tab-btn,
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 9px 14px;
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
   color: var(--text-secondary);
+  font-family: var(--font-sans);
   font-weight: 600;
   font-size: 0.84rem;
   cursor: pointer;
+  transition: color var(--transition-fast), border-color var(--transition-fast);
 }
 
-.tab-btn:hover {
+.tab-btn:hover,
+.tab:hover {
   color: var(--text-primary);
 }
 
-.tab-btn[aria-selected='true'] {
+.tab-btn[aria-selected='true'],
+.tab[aria-selected='true'],
+.tab.active {
   color: var(--text-primary);
-  border-bottom-color: var(--text-primary);
+  border-bottom-color: var(--brand-primary);
+}
+
+/* POS Terminal Product Tile */
+.pos-product-tile {
+  text-align: left;
+  cursor: pointer;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+
+.pos-product-tile:hover {
+  border-color: var(--brand-primary);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
 }
 
 /* ============================================================================

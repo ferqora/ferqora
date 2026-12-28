@@ -175,7 +175,7 @@ async fn migration_v13_clean_install_rollback_and_v12_upgrade_preserve_zero_supp
         applied,
         vec![
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-            25, 26, 27, 28, 29, 30, 31, 32
+            25, 26, 27, 28, 29, 30, 31, 32, 33
         ]
     );
     assert_eq!(
@@ -213,6 +213,7 @@ async fn migration_v13_clean_install_rollback_and_v12_upgrade_preserve_zero_supp
 
     // 2. Rollback 0023..0013 -> re-apply 0013..0023 deterministically
     for down_sql in [
+        include_str!("../../../db/migrations/0033_customer_portal_and_commerce_suite.down.sql"),
         include_str!("../../../db/migrations/0032_production_indexes_and_oidc_pkce.down.sql"),
         include_str!("../../../db/migrations/0031_wave6_media_wallets_automation.down.sql"),
         include_str!("../../../db/migrations/0030_wave5_roadmap_closure.down.sql"),
@@ -262,7 +263,7 @@ async fn migration_v13_clean_install_rollback_and_v12_upgrade_preserve_zero_supp
         .unwrap();
     assert_eq!(
         reapplied,
-        vec![13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]
+        vec![13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]
     );
     let (supported_after_reup,): (i64,) = sqlx::query_as(
         "SELECT COUNT(*) FROM platform_country_readiness WHERE readiness_state = 'supported'",
@@ -336,7 +337,7 @@ async fn migration_v13_clean_install_rollback_and_v12_upgrade_preserve_zero_supp
         .unwrap();
     assert_eq!(
         upgraded,
-        vec![13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]
+        vec![13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]
     );
 
     let (rec_name, postal, cc): (String, Option<String>, String) = sqlx::query_as(
