@@ -2038,9 +2038,15 @@ impl WebhookHttpTransport for PinnedHttp1Transport {
                         .trim_matches(|c| c == '[' || c == ']');
                     let mut root_store = tokio_rustls::rustls::RootCertStore::empty();
                     root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-                    let tls_cfg = tokio_rustls::rustls::ClientConfig::builder()
-                        .with_root_certificates(root_store)
-                        .with_no_client_auth();
+                    // `ring` is explicitly selected in Cargo.toml to avoid CMake/aws-lc-sys in reproducible Alpine builds.
+                    #[allow(deprecated)]
+                    let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
+                    let tls_cfg =
+                        tokio_rustls::rustls::ClientConfig::builder_with_provider(provider)
+                            .with_safe_default_protocol_versions()
+                            .map_err(|e| format!("TLS client config failed: {e}"))?
+                            .with_root_certificates(root_store)
+                            .with_no_client_auth();
                     let connector = tokio_rustls::TlsConnector::from(Arc::new(tls_cfg));
                     let server_name = rustls_pki_types::ServerName::try_from(sni_host.to_string())
                         .map_err(|_| format!("Invalid TLS SNI hostname '{sni_host}'"))?;
