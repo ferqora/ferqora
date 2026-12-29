@@ -800,7 +800,15 @@ async fn upgrade_smtp_tls(
 ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, DomainError> {
     let mut root_store = RootCertStore::empty();
     root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let tls_cfg = ClientConfig::builder()
+    // `ring` is explicitly selected in Cargo.toml to avoid CMake/aws-lc-sys in reproducible Alpine builds.
+    #[allow(deprecated)]
+    let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
+    let tls_cfg = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|err| DomainError::Validation {
+            code: "SMTP_TLS_CONFIG_FAILED",
+            message: format!("SMTP TLS client configuration failed: {err}"),
+        })?
         .with_root_certificates(root_store)
         .with_no_client_auth();
     let connector = TlsConnector::from(Arc::new(tls_cfg));
